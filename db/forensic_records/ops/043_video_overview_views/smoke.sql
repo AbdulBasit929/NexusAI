@@ -113,12 +113,16 @@ BEGIN
   IF (SELECT count(*) FROM analyst.v_video_overview) <> 2 THEN
     RAISE EXCEPTION 'smoke: the analyst role does not read v_video_overview';
   END IF;
+  -- a write is refused either by the privilege check or because the view is not updatable (these views join several tables); the role also holds no write privilege (verify.sql checks that too)
   BEGIN
     EXECUTE 'DELETE FROM analyst.v_video_overview';
     RAISE EXCEPTION 'smoke: the analyst role could write to a view';
-  EXCEPTION WHEN insufficient_privilege THEN
+  EXCEPTION WHEN insufficient_privilege OR object_not_in_prerequisite_state THEN
     NULL;
   END;
+  IF has_table_privilege('forensic_analyst_ro', 'analyst.v_video_overview', 'DELETE') OR has_table_privilege('forensic_analyst_ro', 'analyst.v_video_motion_intervals', 'UPDATE') THEN
+    RAISE EXCEPTION 'smoke: the analyst role holds a write privilege on a view';
+  END IF;
 END
 $$;
 RESET ROLE;
