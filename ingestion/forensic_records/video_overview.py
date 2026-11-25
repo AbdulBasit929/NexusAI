@@ -607,6 +607,48 @@ def export_clip(source: str | Path, start_seconds: float, end_seconds: float, de
             "reading": "an excerpt of the source with its hash and time burned in; the manifest lets anyone verify it against the original"}
 
 
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# P2 proxy and thumbnails
+# ---------------------------------------------------------------------------------------------------------------------------------
+def make_proxy(source: str | Path, destination: str | Path, width: int = 640, max_fps: float = 15.0, crf: int = 30) -> dict[str, Any]:
+    """A small H.264 copy of a video to play in the browser without the original (no sound: the proxy is for looking, and the original stays the evidence). The picture is scaled to `width` pixels wide and the
+    frame rate capped at `max_fps`; the duration is kept. Returns what was made and how its duration compares with the source (the gate asks for 0.5%)."""
+    source, destination = Path(source), Path(destination)
+    info = probe_video(source)
+    if not info.get("readable"):
+        raise ValueError(f"cannot make a proxy of an unreadable video: {info.get('reason')}")
+    fps = min(float(info["fps"]), max_fps) if info.get("fps") else max_fps
+    command = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(source), "-an", "-vf", f"fps={fps},scale={width}:-2:flags=area", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
+               "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(destination)]
+    done = subprocess.run(command, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise RuntimeError("the proxy could not be made: " + done.stderr.strip()[-300:])
+    out = probe_video(destination)
+    ratio = (out.get("duration_seconds") or 0.0) / info["duration_seconds"] if info.get("duration_seconds") else None
+    return {"method": "ffmpeg-h264-proxy", "overview_version": OVERVIEW_VERSION, "source_file": source.name, "proxy_file": destination.name, "bytes": destination.stat().st_size, "sha256": file_sha256(destination),
+            "width": out.get("width"), "height": out.get("height"), "fps": out.get("fps"), "duration_seconds": out.get("duration_seconds"), "source_duration_seconds": info.get("duration_seconds"),
+            "duration_ratio": round(ratio, 5) if ratio else None, "decodes": bool(out.get("readable")), "reading": "a viewing copy; the original file remains the evidence"}
+
+
+def thumbnails_at(source: str | Path, seconds: list[float], directory: str | Path, width: int = 320) -> list[dict[str, Any]]:
+    """One JPEG thumbnail at each given second (for example the start of every shot). Each entry says whether the picture was made and can be decoded."""
+    import cv2
+
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    out = []
+    for t in seconds:
+        target = directory / f"thumb-{int(round(t * 1000)):08d}.jpg"
+        done = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{t:.3f}", "-i", str(source), "-frames:v", "1", "-vf", f"scale={width}:-2", "-q:v", "4", str(target)], capture_output=True)
+        decodable = False
+        if done.returncode == 0 and target.exists() and target.stat().st_size > 0:
+            image = cv2.imread(str(target))
+            decodable = image is not None and image.size > 0
+        out.append({"seconds": float(t), "file": target.name, "bytes": target.stat().st_size if target.exists() else 0, "decodable": bool(decodable)})
+    return out
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------
 # Observation packets for the worker (behind the switch FORENSIC_VIDEO_OVERVIEW, default off)
 # ---------------------------------------------------------------------------------------------------------------------------------

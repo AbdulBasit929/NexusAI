@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from ingestion.forensic_records.video_overview import (
-    MotionParameters, compare_signatures, export_clip, file_sha256, intervals_from_series, motion_index, probe_video, shot_cuts, shot_cuts_window, video_signature)
+    MotionParameters, compare_signatures, export_clip, file_sha256, intervals_from_series, motion_index, make_proxy, probe_video, shot_cuts, shot_cuts_window, thumbnails_at, video_signature)
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
 
@@ -194,6 +194,18 @@ class FileTests(unittest.TestCase):
         self.assertTrue(any(o.observation_type == "video_motion_interval_observation" for o in overview))
         self.assertTrue(any(o.observation_type == "video_shot_cut_observation" for o in overview))
         self.assertEqual(len(on.observations) - len(overview), len(off.observations))      # everything else is untouched
+
+    def test_a_proxy_decodes_keeps_the_duration_and_is_smaller_and_thumbnails_decode(self):
+        source = self.dir / "big.mp4"
+        make_clip(source, seconds=8.0, moving=((2.0, 4.0),))
+        proxy = make_proxy(source, self.dir / "proxy.mp4", width=160)
+        self.assertTrue(proxy["decodes"])
+        self.assertEqual(proxy["width"], 160)
+        self.assertLessEqual(abs(proxy["duration_ratio"] - 1.0), 0.005)
+        thumbs = thumbnails_at(source, [0.0, 3.0, 7.5], self.dir / "thumbs", width=96)
+        self.assertEqual([t["decodable"] for t in thumbs], [True, True, True])
+        with self.assertRaises(ValueError):
+            make_proxy(self.dir / "missing.mp4", self.dir / "x.mp4")
 
     def test_a_cut_is_found_at_the_new_pictures_first_frame(self):
         cut = self.dir / "cut.mp4"
