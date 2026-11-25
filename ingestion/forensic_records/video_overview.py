@@ -240,21 +240,38 @@ def cut_window_shares(path: str | Path, window: int = 3, pixel_threshold: float 
     """For the small grey stream at the video's own frame rate: (1) per step the share of pixels that changed after the global brightness change is removed, and (2) per frame i the same share between the mean of the
     `window` frames before i and the mean of the `window` frames from i on. A hard cut changes most of the picture at one step and the change stays; a vehicle or a lamp changes part of it, or all of it alike, for a while.
     Returns (step shares indexed by the frame the step ends on, window shares indexed by frame, analysis rate); entries without enough neighbours are 0."""
+    from collections import deque
+
     info = probe_video(path)
     fps = min(25.0, float(info.get("fps") or 10.0))
     p = MotionParameters(analysis_fps=fps, pixel_threshold=pixel_threshold)
-    frames = [_blur(f, p.blur) for f in _read_small_frames(path, p)]
-    n = len(frames)
-    step = np.zeros(n, np.float32)
+    # streaming: only the last 2 * window blurred frames are kept, so memory does not grow with the length of the video (an earlier version kept every frame: 2 GB for one hour)
+    step_list: list[float] = []
+    win_list: dict[int, float] = {}
+    recent: deque = deque(maxlen=2 * window)
+    previous = None
+    index = -1
+    for frame in _read_small_frames(path, p):
+        index += 1
+        current = _blur(frame, p.blur)
+        if previous is None:
+            step_list.append(0.0)
+        else:
+            d = current - previous
+            d -= np.median(d)
+            step_list.append(float((np.abs(d) > pixel_threshold).mean()))
+        previous = current
+        recent.append(current)
+        if len(recent) == 2 * window:
+            frames = list(recent)
+            d = np.mean(frames[window:], axis=0) - np.mean(frames[:window], axis=0)
+            d -= np.median(d)
+            win_list[index - window + 1] = float((np.abs(d) > pixel_threshold).mean())     # window share at frame i: the window frames from i on against the window frames before i
+    n = index + 1
+    step = np.asarray(step_list, np.float32)
     win = np.zeros(n, np.float32)
-    for i in range(1, n):
-        d = frames[i] - frames[i - 1]
-        d -= np.median(d)
-        step[i] = float((np.abs(d) > pixel_threshold).mean())
-    for i in range(window, n - window + 1):
-        d = np.mean(frames[i:i + window], axis=0) - np.mean(frames[i - window:i], axis=0)
-        d -= np.median(d)
-        win[i] = float((np.abs(d) > pixel_threshold).mean())
+    for i, v in win_list.items():
+        win[i] = v
     return step, win, fps
 
 
