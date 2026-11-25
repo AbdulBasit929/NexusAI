@@ -1,0 +1,25 @@
+/* The overview of a video under the player (components/viewers/VideoOverview.jsx): the strip over the length of the video, the list of stretches in which the picture changes, the coverage of the plate reader. */
+@layer nx-patterns {
+  .vo { display: grid; gap: 8px; margin-block-start: 14px; padding: 12px 14px; border: 1px solid var(--nx-border); border-radius: 10px; background: var(--nx-surface); }
+  .vo__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .vo__title { margin: 0; font-size: var(--nx-fs-md); font-weight: 600; color: var(--nx-text); }
+  .vo__note { margin: 0; font-size: var(--nx-fs-sm); color: var(--nx-text-3); }
+  .vo__facts, .vo__line { margin: 0; font-size: var(--nx-fs-md); color: var(--nx-text); }
+  .vo__facts { color: var(--nx-text-2); }
+  .vo__strip { position: relative; block-size: 26px; border-radius: 6px; background: var(--nx-surface-sunken); border: 1px solid var(--nx-border-subtle); overflow: hidden; }
+  .vo__seg { position: absolute; inset-block: 4px; min-inline-size: 4px; padding: 0; border: 0; border-radius: 3px; background: var(--nx-accent); cursor: pointer; }
+  .vo__seg:hover { background: var(--nx-accent-hover); }
+  .vo__seg:focus-visible { outline: 2px solid var(--nx-focus); outline-offset: 1px; }
+  .vo__cut { position: absolute; inset-block: 0; inline-size: 2px; background: var(--nx-text-3); pointer-events: none; }
+  .vo__head-mark { position: absolute; inset-block: 0; inline-size: 2px; background: var(--nx-warn); pointer-events: none; }
+  .vo__list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .vo__list button, .vo__link { padding: 2px 8px; border: 1px solid var(--nx-border); border-radius: 999px; background: transparent; font: inherit; font-size: var(--nx-fs-sm); font-variant-numeric: tabular-nums; color: var(--nx-text); cursor: pointer; }
+  .vo__link { padding: 0 4px; border-radius: 4px; border-color: transparent; color: var(--nx-accent); text-decoration: underline; }
+  .vo__list button:hover, .vo__link:hover { background: var(--nx-accent-subtle); }
+  .vo__list button:focus-visible, .vo__link:focus-visible { outline: 2px solid var(--nx-focus); outline-offset: 2px; }
+  .vo__more { align-self: center; font-size: var(--nx-fs-sm); color: var(--nx-text-3); }
+  .vo__coverage { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--nx-border); font-size: var(--nx-fs-md); color: var(--nx-text); }
+  .vo__coverage p { margin: 0; }
+  .vo__coverage--notice { border-color: var(--nx-warn-border); }
+  .vo__coverage--caution { border-color: var(--nx-warn-border); background: var(--nx-warn-bg); }
+}

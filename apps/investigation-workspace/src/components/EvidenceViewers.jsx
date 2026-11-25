@@ -16,6 +16,8 @@ import { MediaPlayer } from './viewers/MediaPlayer.jsx'
 import { SpeechBanner, languageName } from './viewers/SpeechBanner.jsx'
 import { VideoBoxes } from './viewers/MediaMarks.jsx'
 import { groupsFromReads, VideoPlates } from './viewers/VideoPlates.jsx'
+import { VideoOverview } from './viewers/VideoOverview.jsx'
+import { getVideoOverview } from '../lib/apiClient.js'
 import { TranscriptPanel } from './viewers/TranscriptPanel.jsx'
 
 export { HighlightedText }
@@ -77,7 +79,7 @@ export function AudioViewer({ detail, objectUrl, sourceTime, charSpan }) {
   )
 }
 
-export function VideoViewer({ detail, objectUrl, frame }) {
+export function VideoViewer({ detail, objectUrl, frame, caseId = '' }) {
   const media = useRef(null)
   const canvas = useRef(null)
   const [capture, setCapture] = useState(null)
@@ -87,6 +89,15 @@ export function VideoViewer({ detail, objectUrl, frame }) {
   const words = useMemo(() => videoText(detail), [detail])
   const [current, setCurrent] = useState(0)
   const [natural, setNatural] = useState(null)
+  const [overview, setOverview] = useState(null)
+  const evidenceId = detail?.item?.evidence_id || ''
+  useEffect(() => {
+    // the overview is additional: a failure to load it leaves the viewer as it was
+    if (!caseId || !evidenceId) return undefined
+    const controller = new AbortController()
+    getVideoOverview({ caseId, evidenceId, signal: controller.signal }).then(setOverview).catch(() => setOverview(null))
+    return () => controller.abort()
+  }, [caseId, evidenceId])
   const bands = useMemo(() => plates.map(group => ({ id: group.id, start: group.first, end: group.last, tone: 'plate', active: current >= group.first - 0.05 && current <= group.last + 0.05, label: `Plate ${group.plate}, ${formatClock(group.first)} to ${formatClock(group.last)}` })), [plates, current])
   useEffect(() => () => { if (capture) URL.revokeObjectURL(capture) }, [capture])
   function seek(time) { if (media.current) media.current.currentTime = time }
@@ -108,6 +119,7 @@ export function VideoViewer({ detail, objectUrl, frame }) {
       <div className="mx__stage"><MediaPlayer kind="video" src={objectUrl} label="Video player" mediaRef={media} initialTime={number(frame)} durationHint={number(detail.item?.metadata?.duration_seconds) || 0} markers={plates.length ? [] : events} bands={bands} onTime={setCurrent} onMetadata={node => setNatural({ width: node.videoWidth, height: node.videoHeight })} overlay={<VideoBoxes plates={plates} texts={words} time={current} media={media} natural={natural} />} /></div>
       {plates.length ? <VideoPlates groups={plates} texts={words} time={current} onSeek={seek} media={media} /> : events.length ? <ol className="video-events">{events.map(event => <li key={event.id} className={event.cited ? 'is-cited' : undefined}><button type="button" onClick={() => seek(event.time)}><time>{formatClock(event.time)}</time><span>{event.label}</span></button><EvidenceStrengthBadge strength={strength(event.confidence, event.cited)} /></li>)}</ol> : <p className="viewer-gap">No timestamped derived events were supplied for this video.</p>}
       </div>
+      <VideoOverview data={overview} time={current} onSeek={seek} durationHint={number(detail.item?.metadata?.duration_seconds) || 0} />
       <canvas ref={canvas} hidden />
       {capture ? <figure className="frame-capture"><img src={capture} alt={`Extracted video frame at ${media.current?.currentTime?.toFixed(1) || 'current'} seconds`} /><figcaption><a href={capture} download="nexusai-frame.png">Download extracted frame</a></figcaption></figure> : null}
     </section>

@@ -196,6 +196,11 @@ export function getEvidence({ caseId, evidenceId, limit, signal, fetchImpl }) {
   return scopedGet(`/evidence/${encodeURIComponent(evidenceId)}?${query}`, caseId, { signal, fetchImpl })
 }
 
+// The overview of one video (the picture's changing stretches, the shot cuts) and how much of it the plate reader read; { available: false } for a video without an overview.
+export function getVideoOverview({ caseId, evidenceId, signal, fetchImpl }) {
+  return scopedGet(`/evidence/${encodeURIComponent(evidenceId)}/video-overview`, caseId, { signal, fetchImpl })
+}
+
 export function getEvidenceContent({ caseId, evidenceId, signal, fetchImpl, responseType = 'blob' }) {
   return scopedGet(`/evidence/${encodeURIComponent(evidenceId)}/content`, caseId, { signal, fetchImpl, responseType })
 }
