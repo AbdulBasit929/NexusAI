@@ -108,25 +108,30 @@ WHERE e.modality = 'video'
   AND e.tenant_id = current_setting('app.tenant_id', true)
   AND e.collection_id = current_setting('app.collection_id', true);
 
+-- the plate reader's statement is stored under video_anpr_v4 by the production worker image and under video_anpr_v2 by the repository's own pipeline: either is read
 CREATE OR REPLACE VIEW analyst.v_video_plate_coverage AS
 SELECT
-  e.evidence_id,
-  e.original_filename,
-  (e.metadata #>> '{media_processing,metadata,video_anpr_v2,coverage,source_duration_seconds}')::numeric AS video_seconds,
-  (e.metadata #>> '{media_processing,metadata,video_anpr_v2,frames_base}')::integer AS frames_read,
-  (e.metadata #>> '{media_processing,metadata,video_anpr_v2,effective_frames_per_second}')::numeric AS frames_per_second_read,
-  (e.metadata #>> '{media_processing,metadata,video_anpr_v2,support_required}')::integer AS reads_needed_for_a_plate,
-  coalesce((e.metadata #>> '{media_processing,metadata,video_anpr_v2,coverage,resource_stop}')::boolean, false) AS stopped_at_time_budget,
-  e.metadata #>> '{media_processing,metadata,video_anpr_v2,execution_state}' AS execution_state,
-  (e.metadata #>> '{media_processing,metadata,video_anpr_v2,group_count}')::integer AS plate_groups_found,
-  e.metadata #>> '{media_processing,metadata,video_anpr_v2,coverage_note}' AS coverage_note,
+  x.evidence_id,
+  x.original_filename,
+  (x.v #>> '{coverage,source_duration_seconds}')::numeric AS video_seconds,
+  (x.v ->> 'frames_base')::integer AS frames_read,
+  (x.v ->> 'effective_frames_per_second')::numeric AS frames_per_second_read,
+  (x.v ->> 'support_required')::integer AS reads_needed_for_a_plate,
+  coalesce((x.v #>> '{coverage,resource_stop}')::boolean, false) AS stopped_at_time_budget,
+  x.v ->> 'execution_state' AS execution_state,
+  (x.v ->> 'group_count')::integer AS plate_groups_found,
+  x.v ->> 'coverage_note' AS coverage_note,
   true AS needs_review,
-  e.created_at
-FROM forensic.evidence_items e
-WHERE e.modality = 'video'
-  AND e.metadata #> '{media_processing,metadata,video_anpr_v2,coverage}' IS NOT NULL
-  AND e.tenant_id = current_setting('app.tenant_id', true)
-  AND e.collection_id = current_setting('app.collection_id', true);
+  x.created_at
+FROM (
+  SELECT e.evidence_id, e.original_filename, e.created_at,
+         coalesce(e.metadata #> '{media_processing,metadata,video_anpr_v4}', e.metadata #> '{media_processing,metadata,video_anpr_v2}') AS v
+  FROM forensic.evidence_items e
+  WHERE e.modality = 'video'
+    AND e.tenant_id = current_setting('app.tenant_id', true)
+    AND e.collection_id = current_setting('app.collection_id', true)
+) x
+WHERE x.v IS NOT NULL AND x.v -> 'coverage' IS NOT NULL;
 
 COMMENT ON VIEW analyst.v_video_overview IS
   'One row per video that went through the video overview: whether the file could be read (and why not), its length, size, frame rate, container and sound, how many motion intervals and shot cuts were found and what share of the video the motion intervals cover. Use it for questions about how long a video is, how much of it has anything moving, or how many shots it has. A measurement of the picture that needs review: never a statement about people or events.';

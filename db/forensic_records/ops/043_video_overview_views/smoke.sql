@@ -38,7 +38,7 @@ DECLARE
   contract jsonb := '{"family":"x","tier":"UNMEASURED","method":"frame-difference-160x90-grey","version":"t","input_sha256":"x","measured_error":null,"candidate":true}';
 BEGIN
   SELECT * INTO m FROM pg_temp.mk_video('overview-smoke', 'c1', v1, repeat('1', 64), 'night-3.mp4',
-    '{"media_processing":{"metadata":{"video_anpr_v2":{"frames_base":300,"effective_frames_per_second":0.056,"support_required":2,"execution_state":"resource_stopped","group_count":4,
+    '{"media_processing":{"metadata":{"video_anpr_v4":{"frames_base":300,"effective_frames_per_second":0.056,"support_required":2,"execution_state":"resource_stopped","group_count":4,
       "coverage_note":"300 of 300 planned frames were read","coverage":{"source_duration_seconds":5400,"resource_stop":true}}}}}');
   PERFORM pg_temp.put_overview('overview-smoke', 'c1', v1, m.version_id, m.run_id, 'video_overview_probe_observation', '{"timestamp_seconds":0}',
     jsonb_build_object('readable', true, 'duration_seconds', 5400, 'width', 1280, 'height', 720, 'fps', 25, 'container', 'mov', 'video_codec', 'h264', 'has_audio', false, 'reading_contract', contract));

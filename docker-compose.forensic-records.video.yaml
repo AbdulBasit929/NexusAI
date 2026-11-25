@@ -12,3 +12,4 @@ services:
       FORENSIC_VIDEO_ANPR_V4_MAX_WALL_SECONDS: ${FORENSIC_VIDEO_ANPR_V4_MAX_WALL_SECONDS:-1800}
       FORENSIC_VIDEO_ANPR_V4_MAX_DURATION_SECONDS: ${FORENSIC_VIDEO_ANPR_V4_MAX_DURATION_SECONDS:-14400}   # was 900: a video over 15 minutes got no plate reading at all (round 2, 2026-11-25); the worker now reads the whole video coarse to fine inside the wall-clock budget above
       FORENSIC_WORKER_LEASE_SECONDS: "2400"
+      FORENSIC_VIDEO_OVERVIEW: ${FORENSIC_VIDEO_OVERVIEW:-false}   # the video overview (docs/data/video-overview-preregistration-20261125.md): probe, motion intervals and shot cuts of a video; off unless set
