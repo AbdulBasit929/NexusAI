@@ -26,7 +26,7 @@ from pathlib import Path
 from PIL import Image
 
 DEV = range(1, 21)
-SEALED = range(101, 201)
+SEALED = range(101, 301)    # 101-200 were read once on 2026-11-26 (spent); 201-300 are the range for the reader as changed by amendment A2
 
 # TIFF types
 BYTE, ASCII, SHORT, LONG, RATIONAL, UNDEFINED, SRATIONAL = 1, 2, 3, 4, 5, 7, 10

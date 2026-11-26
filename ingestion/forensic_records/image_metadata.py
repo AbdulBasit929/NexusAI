@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-IMAGE_METADATA_VERSION = "image-metadata-1.0.0-development"
+IMAGE_METADATA_VERSION = "image-metadata-1.0.1-development"
 IMAGE_METADATA_CONTRACT = "forensics.image-metadata/v1"
 
 MAX_READ = 16 * 1024 * 1024          # no single read is larger than this
@@ -256,6 +256,20 @@ def _first(v: Any) -> Any:
     return v[0] if isinstance(v, list) and v else None
 
 
+def _num(ifd: dict, tag: int, label: str, problems: list[str], integer: bool = False, low: float | None = None, high: float | None = None, exclusive_low: bool = False) -> Any:
+    """A number the file states: the value when it has the right kind and is in range, otherwise None WITH the reason in `problems` (a stated value is never dropped silently). Absent is absent."""
+    if tag not in ifd:
+        return None
+    value = _first(ifd[tag])
+    kind_ok = isinstance(value, int) and not isinstance(value, bool) if integer else isinstance(value, (int, float)) and not isinstance(value, bool)
+    in_range = kind_ok and (low is None or (value > low if exclusive_low else value >= low)) and (high is None or value <= high)
+    if not in_range:
+        shown = value if isinstance(value, (int, float)) else "(not a number)"
+        problems.append(f"{label}: the file states {shown}, which is not usable: not reported")
+        return None
+    return value
+
+
 def _gps_coordinate(values: Any, ref: Any, positive: str, negative: str, limit: float, label: str, problems: list[str]) -> float | None:
     if not isinstance(values, list) or len(values) != 3 or any(x is None for x in values) or not isinstance(ref, str) or not ref:
         return None
@@ -280,43 +294,27 @@ def fields_from_exif(tiff: dict[str, Any], fields: dict, problems: list[str]) ->
     _put(fields, "software.exif", s(ifd0, 0x0131))
     _put(fields, "exif.artist", s(ifd0, 0x013B))
     _put(fields, "exif.copyright", s(ifd0, 0x8298))
-    orientation = _first(ifd0.get(0x0112))
-    if isinstance(orientation, int) and 1 <= orientation <= 8:
-        _put(fields, "orientation", orientation)
+    _put(fields, "orientation", _num(ifd0, 0x0112, "orientation", problems, integer=True, low=1, high=8))
     original = _exif_time(fields, "time.original", s(exif, 0x9003), s(exif, 0x9291), s(exif, 0x9011), problems)
     _exif_time(fields, "time.digitized", s(exif, 0x9004), s(exif, 0x9292), s(exif, 0x9012), problems)
     modified = _exif_time(fields, "time.modified", s(ifd0, 0x0132), s(exif, 0x9290), s(exif, 0x9010), problems)
-    exposure = _first(exif.get(0x829A))
-    if isinstance(exposure, float) and exposure > 0:
-        _put(fields, "exposure.exposure_time_s", exposure)
-    f_number = _first(exif.get(0x829D))
-    if isinstance(f_number, float) and f_number > 0:
-        _put(fields, "exposure.f_number", f_number)
-    iso = _first(exif.get(0x8827))
-    if isinstance(iso, int) and iso > 0:
-        _put(fields, "exposure.iso", iso)
-    focal = _first(exif.get(0x920A))
-    if isinstance(focal, float) and focal > 0:
-        _put(fields, "exposure.focal_length_mm", focal)
-    flash = _first(exif.get(0x9209))
-    if isinstance(flash, int):
-        _put(fields, "exposure.flash", flash)
+    _put(fields, "exposure.exposure_time_s", _num(exif, 0x829A, "exposure time", problems, low=0.0, exclusive_low=True))
+    _put(fields, "exposure.f_number", _num(exif, 0x829D, "f-number", problems, low=0.0, exclusive_low=True))
+    _put(fields, "exposure.iso", _num(exif, 0x8827, "ISO", problems, integer=True, low=1))
+    _put(fields, "exposure.focal_length_mm", _num(exif, 0x920A, "focal length", problems, low=0.0, exclusive_low=True))
+    _put(fields, "exposure.flash", _num(exif, 0x9209, "flash", problems, integer=True, low=0))
     lat = _gps_coordinate(gps.get(0x0002), gps.get(0x0001), "N", "S", 90.0, "latitude", problems)
     lon = _gps_coordinate(gps.get(0x0004), gps.get(0x0003), "E", "W", 180.0, "longitude", problems)
     if lat is not None and lon is not None:
         _put(fields, "gps.latitude", lat)
         _put(fields, "gps.longitude", lon)
-        altitude = _first(gps.get(0x0006))
-        if isinstance(altitude, float):
+        altitude = _num(gps, 0x0006, "GPS altitude", problems, low=0.0)
+        if altitude is not None:
             below = gps.get(0x0005)
             _put(fields, "gps.altitude_m", -altitude if isinstance(below, bytes) and below[:1] == b"\x01" else altitude)
-        error = _first(gps.get(0x001F))
-        if isinstance(error, float):
-            _put(fields, "gps.horizontal_error_m", error)
+        _put(fields, "gps.horizontal_error_m", _num(gps, 0x001F, "GPS positioning error", problems, low=0.0))
         _put(fields, "gps.datum", s(gps, 0x0012))
-        direction = _first(gps.get(0x0011))
-        if isinstance(direction, float):
-            _put(fields, "gps.direction_deg", direction)
+        _put(fields, "gps.direction_deg", _num(gps, 0x0011, "GPS direction", problems, low=0.0, high=360.0))
         stamp, date = gps.get(0x0007), s(gps, 0x001D)
         if isinstance(stamp, list) and len(stamp) == 3 and None not in stamp and date and re.match(r"^\d{4}:\d{2}:\d{2}$", date):
             try:

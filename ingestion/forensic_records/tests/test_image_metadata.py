@@ -94,6 +94,23 @@ class Hostile(unittest.TestCase):
                 self.assertFalse(read["readable"], f.name)
         self.assertTrue(manifest["hostile"])
 
+    def test_a_stated_value_the_reader_cannot_use_is_reported_never_dropped_silently(self):
+        # an out-of-range orientation, a zero denominator in the exposure time and a non-positive ISO: each is named in the problems and absent from the fields
+        ifd0 = [(0x0112, gen.SHORT, [65520])]
+        exif = [(0x829A, gen.RATIONAL, [(1, 0)]), (0x8827, gen.SHORT, [0]), (0x829D, gen.RATIONAL, [(28, 10)])]
+        tiff = gen.build_tiff("II", ifd0, exif)
+        data = gen.jpeg_insert(gen.jpeg_bytes(gen.pixels(gen.random.Random(3), 64, 48)), [gen.app(0xE1, b"Exif\0\0" + tiff)])
+        (self.dir / "bad.jpg").write_bytes(data)
+        read = read_image_metadata(self.dir / "bad.jpg")
+        flat = flatten(read["fields"])
+        self.assertNotIn("orientation", flat)
+        self.assertNotIn("exposure.exposure_time_s", flat)
+        self.assertNotIn("exposure.iso", flat)
+        self.assertEqual(flat.get("exposure.f_number"), 2.8)
+        text = " | ".join(read["problems"])
+        for label in ("orientation", "exposure time", "ISO"):
+            self.assertIn(label, text)
+
     def test_a_file_that_is_missing_is_reported_not_raised(self):
         read = read_image_metadata(self.dir / "nope.jpg")
         self.assertFalse(read["readable"])
