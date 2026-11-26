@@ -20,24 +20,24 @@ import (
 	"os"
 	"sort"
 	"strings"
-	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	. "github.com/onsi/ginkgo/v2"
 )
 
-func imageSearchTestPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
+func imageSearchTestPool() *pgxpool.Pool {
 	url := os.Getenv("IMAGE_SEARCH_TEST_DB")
 	if url == "" {
-		t.Skip("IMAGE_SEARCH_TEST_DB is not set")
+		Skip("IMAGE_SEARCH_TEST_DB is not set")
 	}
 	pool, err := pgxpool.New(context.Background(), url)
 	if err != nil {
-		t.Fatal(err)
+		Fail(err.Error())
 	}
-	t.Cleanup(pool.Close)
+	DeferCleanup(pool.Close)
 	return pool
 }
 
@@ -116,309 +116,319 @@ func seedImage(ctx context.Context, tx pgx.Tx, s seedImageSpec) error {
 
 func bitsOf(ones int) string { return strings.Repeat("0", 256-ones) + strings.Repeat("1", ones) }
 
-func TestImageCaseSearchDB(t *testing.T) {
-	pool := imageSearchTestPool(t)
-	ctx := context.Background()
-	const (
-		idP, idQ, idR, idS, idDup, idFail = "39000000-0000-4000-8000-000000000001", "39000000-0000-4000-8000-000000000002", "39000000-0000-4000-8000-000000000003",
-			"39000000-0000-4000-8000-000000000004", "39000000-0000-4000-8000-000000000005", "39000000-0000-4000-8000-000000000006"
-		idOtherCollection = "39000000-0000-4000-8000-0000000000a1"
-		idOtherTenant     = "39000000-0000-4000-8000-0000000000b1"
-		upload            = "uploaded-probe-bytes"
-	)
-	sum := sha256.Sum256([]byte(upload))
-	uploadSHA := hex.EncodeToString(sum[:])
-	shaP := strings.Repeat("a", 64)
-	specs := []seedImageSpec{
-		{"it-a", "col-1", "case-1", idP, shaP, "completed", bitsOf(0), "[1,0,0]", "[0,1,0]"},
-		{"it-a", "col-1", "case-1", idQ, strings.Repeat("b", 64), "completed", bitsOf(3), "[0.999,0.04,0]", "[0,0.99,0.1]"},
-		{"it-a", "col-1", "case-1", idR, strings.Repeat("c", 64), "completed", bitsOf(128), "[0.97,0.2,0]", ""},
-		{"it-a", "col-1", "case-1", idS, uploadSHA, "completed", bitsOf(120), "[0,0,1]", ""},
-		{"it-a", "col-1", "case-1", idDup, shaP, "duplicate", "", "", ""},
-		{"it-a", "col-1", "case-1", idFail, strings.Repeat("d", 64), "failed", "", "", ""},
-		{"it-a", "col-2", "case-9", idOtherCollection, shaP, "completed", bitsOf(0), "[1,0,0]", "[0,1,0]"},
-		{"it-b", "col-1", "case-1", idOtherTenant, shaP, "completed", bitsOf(0), "[1,0,0]", "[0,1,0]"},
-	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// clean any earlier run of this test, then seed
-	for _, tenant := range []string{"it-a", "it-b"} {
-		for _, table := range []string{"image_search_log", "image_hash", "content_embedding"} {
-			if _, err := tx.Exec(ctx, "DELETE FROM forensic."+table+" WHERE tenant_id = $1", tenant); err != nil {
-				t.Fatal(err)
-			}
+var _ = Describe("image case search db", func() {
+	It("image case search db", func() {
+		pool := imageSearchTestPool()
+		ctx := context.Background()
+		const (
+			idP, idQ, idR, idS, idDup, idFail = "39000000-0000-4000-8000-000000000001", "39000000-0000-4000-8000-000000000002", "39000000-0000-4000-8000-000000000003",
+				"39000000-0000-4000-8000-000000000004", "39000000-0000-4000-8000-000000000005", "39000000-0000-4000-8000-000000000006"
+			idOtherCollection = "39000000-0000-4000-8000-0000000000a1"
+			idOtherTenant     = "39000000-0000-4000-8000-0000000000b1"
+			upload            = "uploaded-probe-bytes"
+		)
+		sum := sha256.Sum256([]byte(upload))
+		uploadSHA := hex.EncodeToString(sum[:])
+		shaP := strings.Repeat("a", 64)
+		specs := []seedImageSpec{
+			{"it-a", "col-1", "case-1", idP, shaP, "completed", bitsOf(0), "[1,0,0]", "[0,1,0]"},
+			{"it-a", "col-1", "case-1", idQ, strings.Repeat("b", 64), "completed", bitsOf(3), "[0.999,0.04,0]", "[0,0.99,0.1]"},
+			{"it-a", "col-1", "case-1", idR, strings.Repeat("c", 64), "completed", bitsOf(128), "[0.97,0.2,0]", ""},
+			{"it-a", "col-1", "case-1", idS, uploadSHA, "completed", bitsOf(120), "[0,0,1]", ""},
+			{"it-a", "col-1", "case-1", idDup, shaP, "duplicate", "", "", ""},
+			{"it-a", "col-1", "case-1", idFail, strings.Repeat("d", 64), "failed", "", "", ""},
+			{"it-a", "col-2", "case-9", idOtherCollection, shaP, "completed", bitsOf(0), "[1,0,0]", "[0,1,0]"},
+			{"it-b", "col-1", "case-1", idOtherTenant, shaP, "completed", bitsOf(0), "[1,0,0]", "[0,1,0]"},
 		}
-	}
-	for _, s := range specs {
-		if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant_id', $1, true)", s.Tenant); err != nil {
-			t.Fatal(err)
-		}
-		_, _ = tx.Exec(ctx, "DELETE FROM forensic.derived_artifacts WHERE evidence_id = $1::uuid", s.ID)
-		if err := seedImage(ctx, tx, s); err != nil {
-			_ = tx.Rollback(ctx)
-			t.Skipf("seeding failed (is this a database with migrations 001-015 and 038, and no earlier it-* rows?): %v", err)
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		// leave the database as found: remove what this test wrote
-		c, err := pool.Begin(ctx)
+		tx, err := pool.Begin(ctx)
 		if err != nil {
-			return
+			Fail(err.Error())
 		}
-		defer func() { _ = c.Rollback(ctx) }()
+		// clean any earlier run of this test, then seed
 		for _, tenant := range []string{"it-a", "it-b"} {
 			for _, table := range []string{"image_search_log", "image_hash", "content_embedding"} {
-				_, _ = c.Exec(ctx, "DELETE FROM forensic."+table+" WHERE tenant_id = $1", tenant)
+				if _, err := tx.Exec(ctx, "DELETE FROM forensic."+table+" WHERE tenant_id = $1", tenant); err != nil {
+					Fail(err.Error())
+				}
 			}
 		}
-		_ = c.Commit(ctx)
-	})
-
-	settings := imageSearchSettings{HashMaxDistance: 10, HashBand: 6, DinoMaxDistance: 0.1, DinoBand: 0.03, Timeout: time.Minute}
-	embed := &stubEmbed{text: []float64{0, 1, 0}, probe: imageProbeVectors{PDQHex: strings.Repeat("00", 32), Vectors: map[string][]float64{"dinov2": {1, 0, 0}}}}
-	deps := imageSearchDeps{db: pool, settings: settings, embed: embed, translator: stubTranslator{out: "a red car"}}
-	scope := forensicScope{TenantID: "it-a", ActorID: "it-actor", CollectionID: "col-1", CaseID: "case-1"}
-	ids := func(result map[string]any) []string {
-		var out []string
-		for _, h := range result["results"].([]imageSearchHit) {
-			out = append(out, h.EvidenceID)
-		}
-		return out
-	}
-
-	t.Run("copies of a stored image: tiers, coverage line, no leakage, no vector in the answer, one log row", func(t *testing.T) {
-		result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "copies", Scope: scope, EvidenceID: idP, TopK: 20})
-		if err != nil {
-			t.Fatal(err)
-		}
-		hits := result["results"].([]imageSearchHit)
-		got := map[string]string{}
-		for _, h := range hits {
-			got[h.EvidenceID] = h.Tier
-		}
-		want := map[string]string{idDup: "identical_file", idQ: "same_image", idR: "same_photograph"}
-		if len(got) != len(want) {
-			t.Fatalf("results %v, want %v", got, want)
-		}
-		for id, tier := range want {
-			if got[id] != tier {
-				t.Errorf("%s: tier %q, want %q", id, got[id], tier)
+		for _, s := range specs {
+			if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant_id', $1, true)", s.Tenant); err != nil {
+				Fail(err.Error())
+			}
+			_, _ = tx.Exec(ctx, "DELETE FROM forensic.derived_artifacts WHERE evidence_id = $1::uuid", s.ID)
+			if err := seedImage(ctx, tx, s); err != nil {
+				_ = tx.Rollback(ctx)
+				Skip(fmt.Sprintf("seeding failed (is this a database with migrations 001-015 and 038, and no earlier it-* rows?): %v", err))
 			}
 		}
-		for _, forbidden := range []string{idOtherCollection, idOtherTenant, idP, idS, idFail} {
-			if _, present := got[forbidden]; present {
-				t.Errorf("%s must not be in the results", forbidden)
-			}
+		if err := tx.Commit(ctx); err != nil {
+			Fail(err.Error())
 		}
-		coverage := result["coverage"].(imageCoverage)
-		if coverage.ImagesInCase != 5 || coverage.ImagesIndexed != 4 || coverage.ImagesFailed != 1 || coverage.ImagesIdenticalReupload != 1 {
-			t.Errorf("coverage %+v, want 5/4/1/1", coverage)
-		}
-		if !strings.Contains(coverage.Statement, "Searched 4 of 5 images") {
-			t.Errorf("coverage statement %q", coverage.Statement)
-		}
-		encoded, _ := json.Marshal(result)
-		for _, banned := range []string{`"embedding"`, `"vector"`, "0.999", "pdq256"} {
-			if strings.Contains(string(encoded), banned) {
-				t.Errorf("the answer carries %s", banned)
-			}
-		}
-		var count int
-		var actor, kind string
-		if err := pool.QueryRow(ctx, `SELECT count(*), max(searched_by), max(kind) FROM forensic.image_search_log WHERE tenant_id = 'it-a' AND search_id = $1::uuid`, result["search_id"]).Scan(&count, &actor, &kind); err != nil {
-			t.Fatal(err)
-		}
-		if count != 1 || actor != "it-actor" || kind != "copies" {
-			t.Errorf("log row: count %d actor %q kind %q", count, actor, kind)
-		}
-	})
-
-	t.Run("a probe that belongs to another collection, another tenant or another case is not found", func(t *testing.T) {
-		for name, id := range map[string]string{"other collection": idOtherCollection, "other tenant": idOtherTenant} {
-			_, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "copies", Scope: scope, EvidenceID: id, TopK: 20})
-			var searchErr imageSearchError
-			if !errors.As(err, &searchErr) || searchErr.Status != http.StatusNotFound {
-				t.Errorf("%s: want 404, got %v", name, err)
-			}
-		}
-		wrongCase := scope
-		wrongCase.CaseID = "case-x"
-		result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "by_words", Scope: wrongCase, Text: "anything", TopK: 20})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n := len(ids(result)); n != 0 || result["coverage"].(imageCoverage).ImagesInCase != 0 {
-			t.Errorf("a case with no images returned %d results and coverage %+v", n, result["coverage"])
-		}
-	})
-
-	t.Run("the other tenant and the other collection see only their own", func(t *testing.T) {
-		for _, c := range []struct {
-			scope forensicScope
-			want  string
-		}{
-			{forensicScope{TenantID: "it-b", ActorID: "b", CollectionID: "col-1", CaseID: "case-1"}, idOtherTenant},
-			{forensicScope{TenantID: "it-a", ActorID: "a", CollectionID: "col-2", CaseID: "case-9"}, idOtherCollection},
-		} {
-			result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "by_words", Scope: c.scope, Text: "anything", TopK: 20})
+		DeferCleanup(func() {
+			// leave the database as found: remove what this test wrote
+			c, err := pool.Begin(ctx)
 			if err != nil {
-				t.Fatal(err)
+				return
+			}
+			defer func() { _ = c.Rollback(ctx) }()
+			for _, tenant := range []string{"it-a", "it-b"} {
+				for _, table := range []string{"image_search_log", "image_hash", "content_embedding"} {
+					_, _ = c.Exec(ctx, "DELETE FROM forensic."+table+" WHERE tenant_id = $1", tenant)
+				}
+			}
+			_ = c.Commit(ctx)
+		})
+
+		settings := imageSearchSettings{HashMaxDistance: 10, HashBand: 6, DinoMaxDistance: 0.1, DinoBand: 0.03, Timeout: time.Minute}
+		embed := &stubEmbed{text: []float64{0, 1, 0}, probe: imageProbeVectors{PDQHex: strings.Repeat("00", 32), Vectors: map[string][]float64{"dinov2": {1, 0, 0}}}}
+		deps := imageSearchDeps{db: pool, settings: settings, embed: embed, translator: stubTranslator{out: "a red car"}}
+		scope := forensicScope{TenantID: "it-a", ActorID: "it-actor", CollectionID: "col-1", CaseID: "case-1"}
+		ids := func(result map[string]any) []string {
+			var out []string
+			for _, h := range result["results"].([]imageSearchHit) {
+				out = append(out, h.EvidenceID)
+			}
+			return out
+		}
+
+		By("copies of a stored image: tiers, coverage line, no leakage, no vector in the answer, one log row")
+		func() {
+			result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "copies", Scope: scope, EvidenceID: idP, TopK: 20})
+			if err != nil {
+				Fail(err.Error())
+			}
+			hits := result["results"].([]imageSearchHit)
+			got := map[string]string{}
+			for _, h := range hits {
+				got[h.EvidenceID] = h.Tier
+			}
+			want := map[string]string{idDup: "identical_file", idQ: "same_image", idR: "same_photograph"}
+			if len(got) != len(want) {
+				Fail(fmt.Sprintf("results %v, want %v", got, want))
+			}
+			for id, tier := range want {
+				if got[id] != tier {
+					Fail(fmt.Sprintf("%s: tier %q, want %q", id, got[id], tier))
+				}
+			}
+			for _, forbidden := range []string{idOtherCollection, idOtherTenant, idP, idS, idFail} {
+				if _, present := got[forbidden]; present {
+					Fail(fmt.Sprintf("%s must not be in the results", forbidden))
+				}
+			}
+			coverage := result["coverage"].(imageCoverage)
+			if coverage.ImagesInCase != 5 || coverage.ImagesIndexed != 4 || coverage.ImagesFailed != 1 || coverage.ImagesIdenticalReupload != 1 {
+				Fail(fmt.Sprintf("coverage %+v, want 5/4/1/1", coverage))
+			}
+			if !strings.Contains(coverage.Statement, "Searched 4 of 5 images") {
+				Fail(fmt.Sprintf("coverage statement %q", coverage.Statement))
+			}
+			encoded, _ := json.Marshal(result)
+			for _, banned := range []string{`"embedding"`, `"vector"`, "0.999", "pdq256"} {
+				if strings.Contains(string(encoded), banned) {
+					Fail(fmt.Sprintf("the answer carries %s", banned))
+				}
+			}
+			var count int
+			var actor, kind string
+			if err := pool.QueryRow(ctx, `SELECT count(*), max(searched_by), max(kind) FROM forensic.image_search_log WHERE tenant_id = 'it-a' AND search_id = $1::uuid`, result["search_id"]).Scan(&count, &actor, &kind); err != nil {
+				Fail(err.Error())
+			}
+			if count != 1 || actor != "it-actor" || kind != "copies" {
+				Fail(fmt.Sprintf("log row: count %d actor %q kind %q", count, actor, kind))
+			}
+		}()
+
+		By("a probe that belongs to another collection, another tenant or another case is not found")
+		func() {
+			for name, id := range map[string]string{"other collection": idOtherCollection, "other tenant": idOtherTenant} {
+				_, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "copies", Scope: scope, EvidenceID: id, TopK: 20})
+				var searchErr imageSearchError
+				if !errors.As(err, &searchErr) || searchErr.Status != http.StatusNotFound {
+					Fail(fmt.Sprintf("%s: want 404, got %v", name, err))
+				}
+			}
+			wrongCase := scope
+			wrongCase.CaseID = "case-x"
+			result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "by_words", Scope: wrongCase, Text: "anything", TopK: 20})
+			if err != nil {
+				Fail(err.Error())
+			}
+			if n := len(ids(result)); n != 0 || result["coverage"].(imageCoverage).ImagesInCase != 0 {
+				Fail(fmt.Sprintf("a case with no images returned %d results and coverage %+v", n, result["coverage"]))
+			}
+		}()
+
+		By("the other tenant and the other collection see only their own")
+		func() {
+			for _, c := range []struct {
+				scope forensicScope
+				want  string
+			}{
+				{forensicScope{TenantID: "it-b", ActorID: "b", CollectionID: "col-1", CaseID: "case-1"}, idOtherTenant},
+				{forensicScope{TenantID: "it-a", ActorID: "a", CollectionID: "col-2", CaseID: "case-9"}, idOtherCollection},
+			} {
+				result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "by_words", Scope: c.scope, Text: "anything", TopK: 20})
+				if err != nil {
+					Fail(err.Error())
+				}
+				got := ids(result)
+				if len(got) != 1 || got[0] != c.want {
+					Fail(fmt.Sprintf("%s/%s saw %v, want only %s", c.scope.TenantID, c.scope.CollectionID, got, c.want))
+				}
+			}
+		}()
+
+		By("photos by words: ranked, top_k respected, Urdu script is translated first")
+		func() {
+			result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "by_words", Scope: scope, Text: "a red car", TopK: 20})
+			if err != nil {
+				Fail(err.Error())
 			}
 			got := ids(result)
-			if len(got) != 1 || got[0] != c.want {
-				t.Errorf("%s/%s saw %v, want only %s", c.scope.TenantID, c.scope.CollectionID, got, c.want)
+			if len(got) != 2 || got[0] != idP || got[1] != idQ {
+				Fail(fmt.Sprintf("ranked %v, want [P Q]", got))
 			}
-		}
-	})
-
-	t.Run("photos by words: ranked, top_k respected, Urdu script is translated first", func(t *testing.T) {
-		result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "by_words", Scope: scope, Text: "a red car", TopK: 20})
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := ids(result)
-		if len(got) != 2 || got[0] != idP || got[1] != idQ {
-			t.Errorf("ranked %v, want [P Q]", got)
-		}
-		hits := result["results"].([]imageSearchHit)
-		if hits[0].Similarity == nil || *hits[0].Similarity < 0.999 || hits[0].Rank != 1 {
-			t.Errorf("first hit %+v", hits[0])
-		}
-		one, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "by_words", Scope: scope, Text: "a red car", TopK: 1})
-		if err != nil || len(ids(one)) != 1 {
-			t.Errorf("top_k 1 returned %v (%v)", ids(one), err)
-		}
-		urdu, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "by_words", Scope: scope, Text: "سرخ گاڑی", TopK: 20, QueryLang: "ur"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if urdu["translated_query"] != "a red car" {
-			t.Errorf("translated_query %v", urdu["translated_query"])
-		}
-	})
-
-	t.Run("an uploaded probe is searched by hash, vector and file hash", func(t *testing.T) {
-		result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "copies_of_upload", Scope: scope, Upload: []byte(upload), TopK: 20})
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := map[string]string{}
-		for _, h := range result["results"].([]imageSearchHit) {
-			got[h.EvidenceID] = h.Tier
-		}
-		// P: hash distance 0 (same image); Q: 3 bits; R: close vector; S: its file hash equals the uploaded bytes (identical file)
-		want := map[string]string{idP: "same_image", idQ: "same_image", idR: "same_photograph", idS: "identical_file"}
-		for id, tier := range want {
-			if got[id] != tier {
-				t.Errorf("%s: %q, want %q (all: %v)", id, got[id], tier, got)
+			hits := result["results"].([]imageSearchHit)
+			if hits[0].Similarity == nil || *hits[0].Similarity < 0.999 || hits[0].Rank != 1 {
+				Fail(fmt.Sprintf("first hit %+v", hits[0]))
 			}
-		}
-		if probe := result["probe"].(map[string]any); probe["uploaded_file_sha256"] != uploadSHA {
-			t.Errorf("probe %v", probe)
-		}
-	})
+			one, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "by_words", Scope: scope, Text: "a red car", TopK: 1})
+			if err != nil || len(ids(one)) != 1 {
+				Fail(fmt.Sprintf("top_k 1 returned %v (%v)", ids(one), err))
+			}
+			urdu, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "by_words", Scope: scope, Text: "سرخ گاڑی", TopK: 20, QueryLang: "ur"})
+			if err != nil {
+				Fail(err.Error())
+			}
+			if urdu["translated_query"] != "a red car" {
+				Fail(fmt.Sprintf("translated_query %v", urdu["translated_query"]))
+			}
+		}()
 
-	t.Run("a stored image that was not processed gives a clear conflict, and more-like-this ranks neighbours", func(t *testing.T) {
-		_, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "copies", Scope: scope, EvidenceID: idFail, TopK: 20})
-		var searchErr imageSearchError
-		if !errors.As(err, &searchErr) || searchErr.Status != http.StatusConflict {
-			t.Errorf("want 409, got %v", err)
-		}
-		result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "more_like_this", Scope: scope, EvidenceID: idP, TopK: 5})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := ids(result); len(got) != 1 || got[0] != idQ {
-			t.Errorf("more like P: %v, want [Q] (P itself excluded; R and S have no similarity vector)", got)
-		}
-	})
+		By("an uploaded probe is searched by hash, vector and file hash")
+		func() {
+			result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "copies_of_upload", Scope: scope, Upload: []byte(upload), TopK: 20})
+			if err != nil {
+				Fail(err.Error())
+			}
+			got := map[string]string{}
+			for _, h := range result["results"].([]imageSearchHit) {
+				got[h.EvidenceID] = h.Tier
+			}
+			// P: hash distance 0 (same image); Q: 3 bits; R: close vector; S: its file hash equals the uploaded bytes (identical file)
+			want := map[string]string{idP: "same_image", idQ: "same_image", idR: "same_photograph", idS: "identical_file"}
+			for id, tier := range want {
+				if got[id] != tier {
+					Fail(fmt.Sprintf("%s: %q, want %q (all: %v)", id, got[id], tier, got))
+				}
+			}
+			if probe := result["probe"].(map[string]any); probe["uploaded_file_sha256"] != uploadSHA {
+				Fail(fmt.Sprintf("probe %v", probe))
+			}
+		}()
 
-	t.Run("every search above wrote exactly one log row", func(t *testing.T) {
-		var n int
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM forensic.image_search_log WHERE tenant_id IN ('it-a', 'it-b')`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n < 9 {
-			t.Errorf("only %d log rows", n)
-		}
+		By("a stored image that was not processed gives a clear conflict, and more-like-this ranks neighbours")
+		func() {
+			_, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "copies", Scope: scope, EvidenceID: idFail, TopK: 20})
+			var searchErr imageSearchError
+			if !errors.As(err, &searchErr) || searchErr.Status != http.StatusConflict {
+				Fail(fmt.Sprintf("want 409, got %v", err))
+			}
+			result, err := runImageCaseSearch(ctx, deps, imageSearchRequest{Kind: "more_like_this", Scope: scope, EvidenceID: idP, TopK: 5})
+			if err != nil {
+				Fail(err.Error())
+			}
+			if got := ids(result); len(got) != 1 || got[0] != idQ {
+				Fail(fmt.Sprintf("more like P: %v, want [Q] (P itself excluded; R and S have no similarity vector)", got))
+			}
+		}()
+
+		By("every search above wrote exactly one log row")
+		func() {
+			var n int
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM forensic.image_search_log WHERE tenant_id IN ('it-a', 'it-b')`).Scan(&n); err != nil {
+				Fail(err.Error())
+			}
+			if n < 9 {
+				Fail(fmt.Sprintf("only %d log rows", n))
+			}
+		}()
 	})
-}
+})
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------- latency at 30 000 images
 
-func TestImageCaseSearchLatency30K(t *testing.T) {
-	if os.Getenv("IMAGE_SEARCH_PERF") == "" {
-		t.Skip("IMAGE_SEARCH_PERF is not set")
-	}
-	pool := imageSearchTestPool(t)
-	ctx := context.Background()
-	rows := 30000
-	var have int
-	_ = pool.QueryRow(ctx, `SELECT count(*) FROM forensic.evidence_items WHERE tenant_id = 'perf' AND collection_id = 'perf-c1'`).Scan(&have)
-	if have < rows {
-		started := time.Now()
-		seedPerf(ctx, t, pool, rows)
-		t.Logf("seeded %d images (hash and two 768-number vectors each) in %.0f s", rows, time.Since(started).Seconds())
-	}
-	var sample []string
-	r, err := pool.Query(ctx, `SELECT evidence_id::text FROM forensic.evidence_items WHERE tenant_id = 'perf' AND collection_id = 'perf-c1' ORDER BY md5(evidence_id::text) LIMIT 60`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for r.Next() {
-		var id string
-		_ = r.Scan(&id)
-		sample = append(sample, id)
-	}
-	r.Close()
-	text := make([]float64, 768)
-	for i := range text {
-		text[i] = float64((i*37)%101)/101 - 0.5
-	}
-	settings := imageSearchSettings{HashMaxDistance: 91, HashBand: 6, DinoMaxDistance: 0.205, DinoBand: 0.03, Timeout: time.Minute}
-	embed := &stubEmbed{text: text, probe: imageProbeVectors{PDQHex: strings.Repeat("a5", 32), Vectors: map[string][]float64{"dinov2": text, "siglip2": text}}}
-	handler := imageCaseSearchHandlerWith(imageSearchDeps{db: pool, settings: settings, embed: embed, translator: stubTranslator{out: "x"}})
-	measure := func(name, target string) {
-		var times []float64
-		for i := 0; i < 50; i++ {
-			url := strings.ReplaceAll(target, "{id}", sample[i%len(sample)])
-			start := time.Now()
-			recorder := httptest.NewRecorder()
-			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, url, nil))
-			elapsed := time.Since(start).Seconds()
-			if recorder.Code != http.StatusOK {
-				t.Fatalf("%s: HTTP %d %s", name, recorder.Code, recorder.Body.String())
+var _ = Describe("image case search latency30 k", func() {
+	It("image case search latency30 k", func() {
+		if os.Getenv("IMAGE_SEARCH_PERF") == "" {
+			Skip("IMAGE_SEARCH_PERF is not set")
+		}
+		pool := imageSearchTestPool()
+		ctx := context.Background()
+		rows := 30000
+		var have int
+		_ = pool.QueryRow(ctx, `SELECT count(*) FROM forensic.evidence_items WHERE tenant_id = 'perf' AND collection_id = 'perf-c1'`).Scan(&have)
+		if have < rows {
+			started := time.Now()
+			seedPerf(ctx, pool, rows)
+			GinkgoWriter.Println(fmt.Sprintf("seeded %d images (hash and two 768-number vectors each) in %.0f s", rows, time.Since(started).Seconds()))
+		}
+		var sample []string
+		r, err := pool.Query(ctx, `SELECT evidence_id::text FROM forensic.evidence_items WHERE tenant_id = 'perf' AND collection_id = 'perf-c1' ORDER BY md5(evidence_id::text) LIMIT 60`)
+		if err != nil {
+			Fail(err.Error())
+		}
+		for r.Next() {
+			var id string
+			_ = r.Scan(&id)
+			sample = append(sample, id)
+		}
+		r.Close()
+		text := make([]float64, 768)
+		for i := range text {
+			text[i] = float64((i*37)%101)/101 - 0.5
+		}
+		settings := imageSearchSettings{HashMaxDistance: 91, HashBand: 6, DinoMaxDistance: 0.205, DinoBand: 0.03, Timeout: time.Minute}
+		embed := &stubEmbed{text: text, probe: imageProbeVectors{PDQHex: strings.Repeat("a5", 32), Vectors: map[string][]float64{"dinov2": text, "siglip2": text}}}
+		handler := imageCaseSearchHandlerWith(imageSearchDeps{db: pool, settings: settings, embed: embed, translator: stubTranslator{out: "x"}})
+		measure := func(name, target string) {
+			var times []float64
+			for i := 0; i < 50; i++ {
+				url := strings.ReplaceAll(target, "{id}", sample[i%len(sample)])
+				start := time.Now()
+				recorder := httptest.NewRecorder()
+				handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, url, nil))
+				elapsed := time.Since(start).Seconds()
+				if recorder.Code != http.StatusOK {
+					Fail(fmt.Sprintf("%s: HTTP %d %s", name, recorder.Code, recorder.Body.String()))
+				}
+				times = append(times, elapsed)
 			}
-			times = append(times, elapsed)
+			sort.Float64s(times)
+			p95 := times[int(0.95*float64(len(times)))-1]
+			GinkgoWriter.Println(fmt.Sprintf("LATENCY %-34s n=50  median %.3f s  p95 %.3f s  max %.3f s", name, times[len(times)/2], p95, times[len(times)-1]))
+			if p95 > 1.0 {
+				Fail(fmt.Sprintf("%s: p95 %.3f s is above the 1.0 s gate", name, p95))
+			}
 		}
-		sort.Float64s(times)
-		p95 := times[int(0.95*float64(len(times)))-1]
-		t.Logf("LATENCY %-34s n=50  median %.3f s  p95 %.3f s  max %.3f s", name, times[len(times)/2], p95, times[len(times)-1])
-		if p95 > 1.0 {
-			t.Errorf("%s: p95 %.3f s is above the 1.0 s gate", name, p95)
-		}
-	}
-	base := "/images/search?tenant_id=perf&collection_id=perf-c1&case_id=k1"
-	measure("photos by words", base+"&kind=by_words&q=a+dog+on+a+beach&top_k=20")
-	measure("same photograph/same image (copies)", base+"&kind=copies&evidence_id={id}")
-	measure("more like this", base+"&kind=more_like_this&evidence_id={id}&top_k=20")
-}
+		base := "/images/search?tenant_id=perf&collection_id=perf-c1&case_id=k1"
+		measure("photos by words", base+"&kind=by_words&q=a+dog+on+a+beach&top_k=20")
+		measure("same photograph/same image (copies)", base+"&kind=copies&evidence_id={id}")
+		measure("more like this", base+"&kind=more_like_this&evidence_id={id}&top_k=20")
+	})
+})
 
-func seedPerf(ctx context.Context, t *testing.T, pool *pgxpool.Pool, n int) {
-	t.Helper()
+func seedPerf(ctx context.Context, pool *pgxpool.Pool, n int) {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
-		t.Fatal(err)
+		Fail(err.Error())
 	}
 	defer conn.Release()
 	run := func(sql string, args ...any) {
 		if _, err := conn.Exec(ctx, sql, args...); err != nil {
-			t.Fatalf("seed: %v\n%s", err, sql)
+			Fail(fmt.Sprintf("seed: %v\n%s", err, sql))
 		}
 	}
 	run("SELECT set_config('app.tenant_id', 'perf', false)")
