@@ -49,7 +49,8 @@ const BASEMAP_TEXT = {
   ok: 'Offline basemap through the organisation tile cache.',
 }
 
-export function GeoMap({ sites = [], track = [], selectedId = null, onSelect, height = 480, label = 'Map', dim = 0.6 }) {
+// noun: what the points are called in the map's spoken description and in its empty note ("cell sites" for the places views; a picture's stated position says what it is)
+export function GeoMap({ sites = [], track = [], selectedId = null, onSelect, height = 480, label = 'Map', dim = 0.6, noun = 'cell sites', emptyNote = null }) {
   const host = useRef(null)
   const map = useRef(null)
   const ready = useRef(false)
@@ -129,12 +130,12 @@ export function GeoMap({ sites = [], track = [], selectedId = null, onSelect, he
     if (s) instance.easeTo({ center: [s.lon, s.lat], duration: 350 })
   }, [selectedId, positioned, themeVersion])
 
-  const summary = `${positioned.length} cell sites with a position${track.length > 1 ? `, and a track through ${track.length} of them` : ''}`
+  const summary = `${positioned.length} ${noun} with a position${track.length > 1 ? `, and a track through ${track.length} of them` : ''}`
   return (
     <div className="geo-map" style={{ blockSize: height }}>
-      <div ref={host} className="geo-map__canvas" role="application" tabIndex={0} aria-label={`${label}. ${summary}. The same sites are in the table beside the map.`} />
+      <div ref={host} className="geo-map__canvas" role="application" tabIndex={0} aria-label={noun === 'cell sites' ? `${label}. ${summary}. The same sites are in the table beside the map.` : `${label}. ${summary}.`} />
       <span className={`geo-map__status geo-map__status--${status}`} title={BASEMAP_TEXT[status]}>{status === 'ok' ? 'offline basemap' : status === 'down' ? 'basemap not reachable' : 'no basemap: plain background'}</span>
-      {!positioned.length ? <p className="geo-map__empty" role="status">None of these cell sites has a position in the records, so there is nothing to draw. The table lists them.</p> : null}
+      {!positioned.length ? <p className="geo-map__empty" role="status">{emptyNote || 'None of these cell sites has a position in the records, so there is nothing to draw. The table lists them.'}</p> : null}
     </div>
   )
 }

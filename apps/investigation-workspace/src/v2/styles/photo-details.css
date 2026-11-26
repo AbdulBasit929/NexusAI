@@ -1,0 +1,33 @@
+/* The details a picture file states about itself, under the picture (components/viewers/PhotoDetails.jsx): four tiles in fixed places, the map of a stated position, software and edit chips, the rest behind a disclosure. */
+@layer nx-patterns {
+  .pd { container-type: inline-size; display: grid; gap: 10px; margin-block-start: 14px; padding: 12px 14px; border: 1px solid var(--nx-border); border-radius: 10px; background: var(--nx-surface); }
+  .pd__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .pd__title { margin: 0; font-size: var(--nx-fs-md); font-weight: 600; color: var(--nx-text); }
+  .pd__note { margin: 0; font-size: var(--nx-fs-sm); color: var(--nx-text-3); }
+  .pd__facts { margin: 0; font-size: var(--nx-fs-md); color: var(--nx-text-2); font-variant-numeric: tabular-nums; }
+  .pd__gap { margin: 0; font-size: var(--nx-fs-md); color: var(--nx-text-2); }
+  /* always the same four places: four in a row, or two by two when the panel is narrow (never three and one) */
+  .pd__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  @container (max-width: 640px) { .pd__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @container (max-width: 300px) { .pd__tiles { grid-template-columns: minmax(0, 1fr); } }
+  .pd__tile { display: grid; grid-template-rows: auto auto 1fr; align-content: start; gap: 2px; min-block-size: 78px; padding: 8px 10px; border: 1px solid var(--nx-border-subtle); border-radius: 8px; background: var(--nx-surface-sunken); }
+  .pd__label { font-size: var(--nx-fs-sm); color: var(--nx-text-3); }
+  .pd__main { font-size: var(--nx-fs-md); font-weight: 600; color: var(--nx-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .pd__sub { font-size: var(--nx-fs-sm); color: var(--nx-text-2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .pd__tile--empty .pd__main { font-weight: 400; color: var(--nx-text-3); }
+  .pd__map { display: grid; gap: 4px; margin: 0; }
+  .pd__map figcaption { font-size: var(--nx-fs-sm); color: var(--nx-text-3); }
+  .pd__map .geo-map { border: 1px solid var(--nx-border-subtle); border-radius: 8px; overflow: hidden; }
+  .pd__map-wait { display: grid; place-items: center; block-size: 200px; border-radius: 8px; background: var(--nx-surface-sunken); font-size: var(--nx-fs-sm); color: var(--nx-text-3); }
+  .pd__chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .pd__chip { padding: 2px 10px; border: 1px solid var(--nx-border); border-radius: 999px; font-size: var(--nx-fs-sm); color: var(--nx-text); cursor: help; }
+  .pd__chip--notice { border-color: var(--nx-warn-border); background: var(--nx-warn-bg); }
+  .pd__more summary { cursor: pointer; font-size: var(--nx-fs-md); color: var(--nx-accent); }
+  .pd__more summary:focus-visible { outline: 2px solid var(--nx-focus); outline-offset: 2px; }
+  .pd__more dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 16px; margin: 8px 0 0; }
+  .pd__more dl > div { display: grid; grid-template-columns: minmax(96px, 36%) 1fr; gap: 8px; padding-block: 3px; border-block-end: 1px solid var(--nx-border-subtle); }
+  .pd__more dt { font-size: var(--nx-fs-sm); color: var(--nx-text-3); }
+  .pd__more dd { margin: 0; font-size: var(--nx-fs-md); color: var(--nx-text); overflow-wrap: anywhere; }
+  .pd__notes { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--nx-warn-border); font-size: var(--nx-fs-md); color: var(--nx-text); }
+  .pd__notes ul { margin: 0; padding-inline-start: 18px; }
+}

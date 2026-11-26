@@ -17,6 +17,7 @@ import { SpeechBanner, languageName } from './viewers/SpeechBanner.jsx'
 import { VideoBoxes } from './viewers/MediaMarks.jsx'
 import { groupsFromReads, VideoPlates } from './viewers/VideoPlates.jsx'
 import { VideoOverview } from './viewers/VideoOverview.jsx'
+import { PhotoDetails } from './viewers/PhotoDetails.jsx'
 import { getVideoOverview } from '../lib/apiClient.js'
 import { TranscriptPanel } from './viewers/TranscriptPanel.jsx'
 
@@ -58,7 +59,8 @@ export function StructuredViewer({ detail, row, recordType, onRowSelect }) {
   return <section className="source-viewer structured-viewer" aria-labelledby="structured-viewer-heading"><h2 id="structured-viewer-heading">Stored records of the file</h2>{hiddenCount > 0 ? <p className="structured-viewer__toggle"><button type="button" aria-pressed={showTechnical} onClick={() => setShowTechnical(value => !value)}>{showTechnical ? 'Hide the system columns' : `Show the system columns (${hiddenCount})`}</button></p> : null}{rows.length ? <VirtualizedTable columns={columns} rows={rows} label="Structured evidence rows" initialRow={row} renderCell={cell} onRowSelect={onRowSelect ? item => onRowSelect(item, columns) : undefined} exportName="nexusai-structured-evidence.csv" /> : <p>The evidence-detail response did not include a record preview.</p>}</section>
 }
 
-export function ImageViewer(props) { return <ImageInspector {...props} /> }
+// the picture with its inspector, and under it what the picture FILE states about itself (camera, time, place, software)
+export function ImageViewer(props) { return <><ImageInspector {...props} /><PhotoDetails detail={props.detail} /></> }
 
 export function AudioViewer({ detail, objectUrl, sourceTime, charSpan }) {
   const media = useRef(null)
