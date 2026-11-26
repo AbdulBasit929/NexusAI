@@ -53,3 +53,24 @@ Mutation checks: with the trigger changed to `AFTER INSERT` the verify fails; wi
 2. Reprocess the five Orion clips one at a time (governed `POST /evidence/{id}/reprocess`, the reason recording the approval; about 40 minutes; the queue runs one job at a time).
 3. Check per clip: rows `completed` of plate groups equal the reader's stated `group_count` and observations equal `raw_observation_count`; the overview panel lists the merged cuts only once.
 4. Rollback at any time: `ops/046_supersede_replaced_readings/rollback.sql`.
+
+## 6. Live result (2026-11-26)
+
+Migration 046 was applied on the live database at 05:12 UTC (backup window 20261126T051026Z; nothing stored changed). The five Orion clips were then reprocessed once, one at a time, on the owner's word.
+After that run every clip's `completed` rows equal what its own reading states:
+
+| clip | plate groups stated / completed / superseded | observations stated / completed / superseded |
+|---|---|---|
+| highway-4k | 5 / 5 / 3 | 65 / 65 / 42 |
+| highway-overpass-hd | 10 / 10 / 9 | 197 / 197 / 90 |
+| street-junction-hd | 1 / 1 / 0 | 48 / 48 / 35 |
+| street-night-hd | 6 / 6 / 4 | 473 / 473 / 151 |
+| traffic-control-cctv-4k | 28 / 28 / 25 | 1075 / 1075 / 452 |
+
+Nothing was deleted (`derived_artifacts` still holds every row; 850 readings are `superseded` and listed in `forensic.artifact_supersessions`). The junction clip is the case that "rows of the latest run" would have got wrong: its one
+stated group lives under the earlier run and is correctly still `completed`.
+
+One flaw found on the way and fixed (overview 1.1.1, commit 8bdf0c3): a replayed merged shot cut got the id of the old single detection, so the insert was ignored and the old row, without `run_detections`, stayed
+completed. The cut id now carries the run. The worker was switched to 1.1.1 (image video-overview-20261126b, 4bc9ab3072d6; rollback tag before-video-overview-20261126b = 9bbfb830650f) and the three clips with cut runs
+(junction, overpass, night) were reprocessed a second time: plate counts did not change (the reading is deterministic), and the stored cuts are now the merged events only (overpass 7, night 4, junction 1), each with its
+`run_detections` and `run_end_seconds`, which the route returns and the panel uses.
