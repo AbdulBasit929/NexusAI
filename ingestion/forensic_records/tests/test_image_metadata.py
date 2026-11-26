@@ -137,5 +137,53 @@ class Packet(unittest.TestCase):
             self.assertLess(len(repr(item)), 20000)   # fields only: a thumbnail or pixel data would be larger
 
 
+class Pipeline(unittest.TestCase):
+    def test_the_pipeline_stores_the_metadata_observation_only_when_the_switch_is_on(self):
+        from unittest import mock
+
+        from ingestion.forensic_records import media_pipeline as mp
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data, truth, _ = gen.plant(1, 0, "JPEG")
+            source = Path(tmp) / "pipeline.jpg"
+            source.write_bytes(data)
+            context = dict(evidence_id="e-1", version_id="v-1", source_sha256="c" * 64, source_file="pipeline.jpg", admitted_metadata={})
+
+            def run(switch):
+                with mock.patch.dict("os.environ", {"FORENSIC_IMAGE_METADATA": switch}):
+                    return mp.DeterministicMediaProcessor().process(source, modality="image", **context)
+
+            off = run("false")
+            self.assertEqual(off.metadata["result_states"]["image_metadata"], "NOT_RUN")
+            self.assertFalse([o for o in off.observations if o.contract_version == "forensics.image-metadata/v1"])
+            on = run("true")
+            self.assertEqual(on.metadata["result_states"]["image_metadata"], "COMPLETE_RESULTS")
+            found = [o for o in on.observations if o.contract_version == "forensics.image-metadata/v1"]
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0].payload["file"]["width"], truth["width"])
+            self.assertEqual(len(on.observations) - 1, len(off.observations))     # everything else is untouched
+
+    def test_a_failure_of_the_metadata_read_never_loses_the_other_readings(self):
+        from unittest import mock
+
+        from ingestion.forensic_records import image_metadata_packet as packet
+        from ingestion.forensic_records import media_pipeline as mp
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data, _, _ = gen.plant(2, 0, "JPEG")
+            source = Path(tmp) / "pipeline.jpg"
+            source.write_bytes(data)
+
+            def boom(*_args, **_kwargs):
+                raise RuntimeError("the reader fell over")
+
+            with mock.patch.dict("os.environ", {"FORENSIC_IMAGE_METADATA": "true"}), mock.patch.object(packet, "read_image_metadata", boom):
+                result = mp.DeterministicMediaProcessor().process(source, modality="image", evidence_id="e-1", version_id="v-1", source_sha256="d" * 64, source_file="pipeline.jpg", admitted_metadata={})
+            self.assertEqual(result.metadata["result_states"]["image_metadata"], "FAILED")
+            self.assertEqual({o.contract_version for o in result.observations} & {"forensics.image-metadata/v1"}, set())
+            self.assertTrue(any("metadata read failed" in text for text in result.limitations))
+            self.assertGreaterEqual(len(result.observations), 2)       # the technical observation and the fingerprint are still there
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1393,6 +1393,19 @@ class DeterministicMediaProcessor:
             warnings=() if perceptual_hash else ("perceptual hash unavailable because the image could not be decoded by the bounded local decoder",),
         )
         observations = (base, fingerprint)
+        # What the file states about itself (EXIF, XMP, IPTC, ICC, PNG text), behind FORENSIC_IMAGE_METADATA (default off): a failed read never loses what was read before it
+        image_metadata_state = "NOT_RUN"
+        try:
+            try:
+                from ingestion.forensic_records.image_metadata_packet import image_metadata_packets, metadata_enabled
+            except ImportError:
+                from image_metadata_packet import image_metadata_packets, metadata_enabled
+            if metadata_enabled():
+                metadata_items, metadata_summary = image_metadata_packets(path, context)
+                observations = (*observations, *(MediaObservation(**item) for item in metadata_items))
+                image_metadata_state = "COMPLETE_RESULTS" if metadata_summary.get("readable") else "COMPLETE_ZERO_RESULTS"
+        except Exception:
+            image_metadata_state = "FAILED"
         if self.image_processor is None:
             return MediaProcessResult(
                 modality="image",
@@ -1403,8 +1416,9 @@ class DeterministicMediaProcessor:
                 limitations=(
                     "no approved local vision or ANPR role is configured",
                     *(("near-duplicate fingerprint unavailable",) if perceptual_hash is None else ()),
+                    *(("the image metadata read failed; the other readings are unaffected",) if image_metadata_state == "FAILED" else ()),
                 ),
-                metadata={"result_states": {"image_anpr": "NOT_RUN", "ocr": "NOT_RUN"}},
+                metadata={"result_states": {"image_anpr": "NOT_RUN", "ocr": "NOT_RUN", "image_metadata": image_metadata_state}},
             )
         result = self.image_processor.process_image(path, **context)
         result_states = dict(result.metadata.get("result_states") or {})
@@ -1424,13 +1438,14 @@ class DeterministicMediaProcessor:
             result_states["image_anpr"] = "NOT_RUN"
         if "general_image_ocr_observation" not in observed_types and "ocr" not in result_states:
             result_states["ocr"] = "NOT_RUN"
+        result_states["image_metadata"] = image_metadata_state
         return MediaProcessResult(
             modality="image",
             readiness=result.readiness,
             processor_id=result.processor_id,
             processor_revision=result.processor_revision,
             observations=(*observations, *result.observations),
-            limitations=result.limitations,
+            limitations=(*result.limitations, *(("the image metadata read failed; the other readings are unaffected",) if image_metadata_state == "FAILED" else ())),
             metadata={**result.metadata, "result_states": result_states},
         )
 

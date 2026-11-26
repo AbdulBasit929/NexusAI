@@ -44,8 +44,9 @@ BEGIN
       RAISE EXCEPTION 'function % is executable by PUBLIC', f;
     END IF;
   END LOOP;
-  IF forensic.supersedable_artifact_types() IS DISTINCT FROM ARRAY['forensics.anpr-observation/v1', 'forensics.video-anpr-plate-group/v1', 'forensics.video-overview/v1']::text[] THEN
-    RAISE EXCEPTION 'the allow-list of reading kinds is not the one migration 046 sets: %', forensic.supersedable_artifact_types();
+  -- the three kinds migration 046 sets must be there; a later migration may add kinds (044 adds forensics.image-metadata/v1)
+  IF NOT (ARRAY['forensics.anpr-observation/v1', 'forensics.video-anpr-plate-group/v1', 'forensics.video-overview/v1']::text[] <@ forensic.supersedable_artifact_types()) THEN
+    RAISE EXCEPTION 'the allow-list of reading kinds lacks one that migration 046 sets: %', forensic.supersedable_artifact_types();
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'forensic.derived_artifacts'::regclass AND tgname = 'derived_artifacts_record_run_artifact' AND tgenabled = 'O' AND (tgtype & 2) = 2 AND (tgtype & 4) = 4) THEN

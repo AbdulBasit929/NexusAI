@@ -32,6 +32,18 @@ They show that the reader returns exactly what a specification-following writer 
 (maker notes are not read; 2 real EXIF files are all the wild data holds), that HEIF/HEIC files (phone photographs) are read (a separate container reader, to be built with its own planted set), or anything about manipulation: every output is "the file states".
 The tier of the reading contract stays UNMEASURED in the stored observations until the owner decides to record these measurements in the reading error register.
 
-## 4. Not yet measured (registered, still open)
+## 4. The view and the stored observation (MF2-M6, MF2-M7)
 
-MF2-M6 (the analyst view `analyst.v_image_files`: one row per picture, no cross-tenant row; migration 044, throwaway rehearsal) and MF2-M7 (no pixel or thumbnail bytes stored, checked on stored rows) need the migration and the pipeline hook, which come next. Parts 2b to 2e are not started.
+**MF2-M6, the analyst view: MET on a throwaway database.** Migration 044 (`db/forensic_records/044_image_files_view.sql`, `analyst.v_image_files`, 62 described columns, readable by the analyst role, scoped by tenant and collection) was rehearsed with `ops/044_image_files_view/Rehearse-044.ps1`
+(22 s; 046 applied first because 044 adds `forensics.image-metadata/v1` to 046's allow-list of replaced reading kinds): preflight, apply, verify, smoke (synthetic, rolled back), 046's verify and smoke again, a second apply, a check that nothing was written, the rollback (drops the view, puts 046's allow-list back), re-application, verify and smoke again, all pass.
+The smoke covers a full reading in the right types (camera, time with sub-second, offset and UTC, position with a negative altitude, exposure, software, edit history, IPTC, colour profile, thumbnail size, flags), a stripped picture (found nothing, nothing invented), a picture without an offset (no UTC instant), a replay by a newer reader (one row, the newer; the older observation superseded by 046), two completed observations without a replay (one row, the newest), a picture without an observation (not listed), another tenant (invisible),
+and the analyst role (reads, cannot write). Two mutation checks (no newest-per-picture selection; no tenant filter) are each rejected by the smoke.
+
+**MF2-M7, only fields are stored: MET.** Over all 1,000 pictures of the second sealed range the stored observation payload is JSON (no bytes), between 1,171 and 2,202 bytes (median 1,641), with no key that could carry pixels or a thumbnail (`tools/showcase/check_image_metadata_payload.py`). The pipeline hook stores one observation per picture behind `FORENSIC_IMAGE_METADATA`
+(default off): with the switch off the pipeline output is unchanged, on it adds exactly one observation, and a failing read never loses the other readings (unit tests). The live image's older `media_pipeline.py` is patched by `tools/media_data/patch_image_media_pipeline_image_metadata.py` (three anchored edits, refuses unless each occurs once); the patched image `nexusai-forensic-records-worker:image-metadata-20261126` was built beside the running one
+and run offline on a planted picture: switch off 2 observations, switch on 3, the camera read correctly. The live-window script `tools/dev/live-window/15-recreate-worker-image-metadata.ps1` has a dry run that reproduces the running configuration (the new setting is the only change).
+
+## 5. Not applied, and what is open
+
+Nothing of this is live: migration 044 is not applied, the worker still runs `video-overview-20261126b` with the metadata read off. Applying it needs the owner's word (backup, 044, the worker switch). Pictures already in the cases have no metadata observation until they are read again (a reprocess re-runs every reading of a picture) or a metadata-only backfill is built; new uploads get it at once.
+Open registered work: HEIF/HEIC (a container reader and its own planted set), parts 2b to 2e (Content Credentials, screenshots, scale, category hints).
