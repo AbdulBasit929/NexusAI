@@ -46,6 +46,8 @@ SELECT d.metadata ->> 'observation_type' AS kind,
        (d.metadata -> 'observation' ->> 'end_seconds')::double precision AS end_seconds,
        (d.citation_locator ->> 'timestamp_seconds')::double precision AS at_seconds,
        (d.metadata -> 'observation' ->> 'score')::double precision AS score,
+       (d.metadata -> 'observation' ->> 'run_detections')::double precision AS run_detections,
+       (d.metadata -> 'observation' ->> 'run_end_seconds')::double precision AS run_end_seconds,
        d.metadata -> 'observation' ->> 'readable' AS readable,
        d.metadata -> 'observation' ->> 'reason' AS reason,
        (d.metadata -> 'observation' ->> 'duration_seconds')::double precision AS duration_seconds,
@@ -143,6 +145,13 @@ func shapeVideoOverview(evidenceID string, artifacts []map[string]any, coverage 
 				cut := map[string]any{"at_seconds": overviewRound(at, 2)}
 				if score, okScore := overviewNumber(row["score"]); okScore {
 					cut["score"] = overviewRound(score, 3)
+				}
+				// a cut stored by the worker that merges close detections stands for several: how many fired and when the last one did (older stored cuts have neither and stand for one)
+				if detections, okDetections := overviewNumber(row["run_detections"]); okDetections && detections > 1 {
+					cut["detections"] = int(detections)
+					if end, okEnd := overviewNumber(row["run_end_seconds"]); okEnd && end >= at {
+						cut["end_seconds"] = overviewRound(end, 2)
+					}
 				}
 				cuts = append(cuts, cut)
 			}

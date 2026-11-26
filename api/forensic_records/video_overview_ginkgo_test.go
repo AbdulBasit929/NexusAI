@@ -41,6 +41,20 @@ var _ = Describe("The video overview of one video", func() {
 		Expect(got["needs_review"]).To(BeTrue())
 	})
 
+	It("says how many detections a stored cut stands for and when the last fired, and leaves older cuts as one", func() {
+		rows := []map[string]any{
+			probe,
+			{"kind": "video_shot_cut_observation", "at_seconds": 14.0, "score": 0.339, "run_detections": 27.0, "run_end_seconds": 19.8},
+			{"kind": "video_shot_cut_observation", "at_seconds": 30.0, "score": 0.4, "run_detections": 1.0, "run_end_seconds": 30.0},
+			{"kind": "video_shot_cut_observation", "at_seconds": 34.12, "score": 0.33},
+		}
+		cuts := shapeVideoOverview("e-4", rows, nil)["shot_cuts"].([]map[string]any)
+		Expect(cuts).To(HaveLen(3))
+		Expect(cuts[0]).To(Equal(map[string]any{"at_seconds": 14.0, "score": 0.339, "detections": 27, "end_seconds": 19.8}))
+		Expect(cuts[1]).To(Equal(map[string]any{"at_seconds": 30.0, "score": 0.4}))
+		Expect(cuts[2]).To(Equal(map[string]any{"at_seconds": 34.12, "score": 0.33}))
+	})
+
 	It("invents nothing for a video that has no overview and no plate statement", func() {
 		got := shapeVideoOverview("e-2", nil, nil)
 		Expect(got["available"]).To(BeFalse())

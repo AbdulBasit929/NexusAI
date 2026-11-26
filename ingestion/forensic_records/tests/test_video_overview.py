@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from ingestion.forensic_records.video_overview import (
-    MotionParameters, compare_signatures, export_clip, file_sha256, intervals_from_series, motion_index, make_proxy, probe_video, shot_cuts, shot_cuts_window, thumbnails_at, video_signature)
+    MotionParameters, compare_signatures, export_clip, file_sha256, group_cut_runs, intervals_from_series, motion_index, make_proxy, probe_video, shot_cuts, shot_cuts_window, thumbnails_at, video_signature)
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
 
@@ -38,6 +38,26 @@ def make_clip(path: Path, seconds: float = 6.0, fps: int = 10, moving=((2.0, 3.5
         process.stdin.write(noisy.tobytes())
     process.stdin.close()
     process.wait()
+
+
+class CutRunTests(unittest.TestCase):
+    def test_detections_one_or_two_steps_apart_are_one_event_and_the_count_is_kept(self):
+        # the real overpass clip: runs of detections 0.2 s apart (analysed at 25 frames a second) next to isolated ones
+        times = [1.12, 1.32, 1.52, 1.72, 2.72, 2.92, 3.12, 8.76, 8.96, 10.8, 12.4]
+        runs = group_cut_runs([{"seconds": t, "score": 0.4, "step_share": 0.3} for t in times], 25.0)
+        self.assertEqual([(r["seconds"], r["run_end_seconds"], r["run_detections"]) for r in runs],
+                         [(1.12, 1.72, 4), (2.72, 3.12, 3), (8.76, 8.96, 2), (10.8, 10.8, 1), (12.4, 12.4, 1)])
+        self.assertEqual(sum(r["run_detections"] for r in runs), len(times))
+        self.assertEqual(runs[0]["score"], 0.4)   # the first detection's own fields are kept
+
+    def test_a_series_that_is_not_in_order_a_slow_analysis_and_nothing_at_all(self):
+        self.assertEqual([r["seconds"] for r in group_cut_runs([{"seconds": 9.0}, {"seconds": 3.0}], 25.0)], [3.0, 9.0])
+        slow = group_cut_runs([{"seconds": 1.0}, {"seconds": 2.0}, {"seconds": 3.0}], 5.0)   # analysed at 5 frames a second the detector's own spacing is a second: still one event
+        self.assertEqual(len(slow), 1)
+        self.assertEqual(slow[0]["run_detections"], 3)
+        self.assertEqual(len(group_cut_runs([{"seconds": 1.0}, {"seconds": 6.0}], 25.0)), 2)   # far apart on a fast analysis: two cuts
+        self.assertEqual(group_cut_runs([], 25.0), [])
+        self.assertEqual(len(group_cut_runs([{"seconds": 1.0}, {"seconds": 1.2}], 0.0)), 2)   # an unknown analysis rate merges nothing
 
 
 class IntervalTests(unittest.TestCase):
@@ -170,6 +190,12 @@ class FileTests(unittest.TestCase):
             self.assertEqual((rc["tier"], rc["input_sha256"], rc["candidate"], rc["measured_error"]), ("UNMEASURED", "b" * 64, True, None))
             self.assertTrue(p["payload"]["manual_review_required"])
         self.assertEqual(summary["motion_intervals"], sum(1 for p in packets if p["observation_type"] == "video_motion_interval_observation"))
+        cut_packets = [p for p in packets if p["observation_type"] == "video_shot_cut_observation"]
+        self.assertEqual(summary["shot_cuts"], len(cut_packets))
+        self.assertGreaterEqual(summary["shot_cut_detections"], summary["shot_cuts"])
+        for p in cut_packets:   # a cut carries how many detections it stands for and when the last one fired
+            self.assertGreaterEqual(p["payload"]["run_detections"], 1)
+            self.assertGreaterEqual(p["payload"]["run_end_seconds"], p["payload"]["seconds"])
         self.assertGreaterEqual(summary["shot_cuts"], 1)
 
     def test_the_pipeline_stores_overview_observations_only_when_the_switch_is_on(self):

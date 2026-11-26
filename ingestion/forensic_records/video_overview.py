@@ -295,6 +295,27 @@ def shot_cuts_window(path: str | Path, step_threshold: float = 0.20, window_thre
             "cut_count": len(cuts), "analysis_fps": fps, "reading": "candidate: the picture changes abruptly and stays changed from these times"}
 
 
+# A real cut fires once or twice; a moving camera or passing lights fire again and again, one detection per analysis step (found on the real Orion clips: 30 detections 0.2 s apart on a 37 s night clip, 13 on a
+# 15 s highway clip; the synthetic dev scenes never did this). The detector keeps only the strongest frame within `window` frames either side, so detections inside a sustained change sit a few frames apart
+# (5 frames, 0.2 s at 25 frames a second, on the real clips). Detections at most RUN_GAP_SECONDS apart, or at most three windows of frames apart on a slow analysis, are one event.
+RUN_GAP_SECONDS = 0.45
+
+
+def group_cut_runs(cuts: list[dict[str, Any]], analysis_fps: float, window_frames: int = 3, gap_seconds: float = RUN_GAP_SECONDS) -> list[dict[str, Any]]:
+    """One entry per run of close detections: the first detection (its time is the first frame of the new picture) with `run_detections` (how many fired) and `run_end_seconds` (when the last one did). A run of
+    three or more is a stretch where the picture keeps changing fast, not a series of cuts; the consumers decide how to say so. The detections themselves are not changed or dropped from the count."""
+    gap = max(gap_seconds, 3.0 * window_frames / analysis_fps) if analysis_fps and analysis_fps > 0 else 0.0
+    runs: list[dict[str, Any]] = []
+    for cut in sorted(cuts, key=lambda c: c["seconds"]):
+        last = runs[-1] if runs else None
+        if last is not None and cut["seconds"] - last["run_end_seconds"] <= gap + 1e-9:
+            last["run_end_seconds"] = cut["seconds"]
+            last["run_detections"] += 1
+        else:
+            runs.append({**cut, "run_detections": 1, "run_end_seconds": cut["seconds"]})
+    return runs
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------
 # P5 clock text
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -705,8 +726,10 @@ def overview_packets(path: str | Path, context: dict[str, Any]) -> tuple[list[di
             packets.append(make("video_motion_interval_observation", f"motion:{interval['start_seconds']}", {"timestamp_seconds": interval["start_seconds"], "end_seconds": interval["end_seconds"]},
                                 {**interval, "parameters": motion["parameters"]}, motion["method"]))
         cuts = shot_cuts_window(path)
-        for cut in cuts["cuts"]:
+        runs = group_cut_runs(cuts["cuts"], cuts.get("analysis_fps") or 0.0)
+        for cut in runs:
             packets.append(make("video_shot_cut_observation", f"cut:{cut['seconds']}", {"timestamp_seconds": cut["seconds"]},
                                 {**cut, "step_threshold": cuts["step_threshold"], "window_threshold": cuts["window_threshold"], "pixel_threshold": cuts["pixel_threshold"]}, cuts["method"]))
-        summary.update({"motion_intervals": len(motion["intervals"]), "motion_covered_fraction": motion["covered_fraction"], "shot_cuts": len(cuts["cuts"]), "analysed_seconds": motion["analysed_seconds"]})
+        summary.update({"motion_intervals": len(motion["intervals"]), "motion_covered_fraction": motion["covered_fraction"], "shot_cuts": len(runs), "shot_cut_detections": len(cuts["cuts"]),
+                        "analysed_seconds": motion["analysed_seconds"]})
     return packets, summary
