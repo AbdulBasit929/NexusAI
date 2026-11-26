@@ -51,7 +51,7 @@ function Found({ model }) {
       {model.position ? (
         <figure className="pd__map">
           <Suspense fallback={<div className="pd__map-wait" role="status">Loading the map…</div>}>
-            <GeoMap sites={[{ id: 'photo', lat: model.position.lat, lon: model.position.lon, radius: model.position.radius, label: 'Position stated by the file', value: 1 }]} height={200} noun="positions stated by the picture" label="Map of the position this picture file states" emptyNote="The file states no position." />
+            <GeoMap sites={[{ id: 'photo', lat: model.position.lat, lon: model.position.lon, radius: model.position.radius, label: 'Position stated by the file', value: 1 }]} height={200} noun="position stated by the picture file" label="Map of the position this picture file states" emptyNote="The file states no position." />
           </Suspense>
           <figcaption>The position the file states, with its stated error as a circle. Nothing checks it against the place in the picture.</figcaption>
         </figure>

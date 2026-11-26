@@ -47,7 +47,7 @@ describe('PhotoDetails', () => {
     const withPosition = { ...camera, metadata: { ...camera.metadata, gps: { latitude: 31.5204, longitude: 74.3587, horizontal_error_m: 4.7 } } }
     render(<PhotoDetails detail={detailOf(withPosition)} />)
     const map = await screen.findByTestId('map')
-    expect(map).toHaveAttribute('data-noun', 'positions stated by the picture')
+    expect(map).toHaveAttribute('data-noun', 'position stated by the picture file')
     expect(JSON.parse(map.getAttribute('data-sites'))).toEqual([expect.objectContaining({ lat: 31.5204, lon: 74.3587, radius: 4.7 })])
     expect(screen.getByText('31.52040° N, 74.35870° E')).toBeInTheDocument()
     expect(screen.getByText(/Nothing checks it against the place in the picture/)).toBeInTheDocument()

@@ -130,7 +130,7 @@ export function GeoMap({ sites = [], track = [], selectedId = null, onSelect, he
     if (s) instance.easeTo({ center: [s.lon, s.lat], duration: 350 })
   }, [selectedId, positioned, themeVersion])
 
-  const summary = `${positioned.length} ${noun} with a position${track.length > 1 ? `, and a track through ${track.length} of them` : ''}`
+  const summary = `${positioned.length} ${noun}${noun === 'cell sites' ? ' with a position' : ''}${track.length > 1 ? `, and a track through ${track.length} of them` : ''}`
   return (
     <div className="geo-map" style={{ blockSize: height }}>
       <div ref={host} className="geo-map__canvas" role="application" tabIndex={0} aria-label={noun === 'cell sites' ? `${label}. ${summary}. The same sites are in the table beside the map.` : `${label}. ${summary}.`} />
