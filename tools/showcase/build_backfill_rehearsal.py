@@ -79,6 +79,9 @@ def main() -> int:
 
     other, other_truth, _ = gen.plant(6, 0, "JPEG")
     expect["other_case"] = evidence("c2", "other-case.jpg", other, "JPEG")
+    # a copy of good.jpg (the same bytes) registered in the other case: its content id is the one good.jpg's observation gets, so it must be stored under an id of its own (found on the first live apply)
+    good_data, _, _ = gen.plant(3, 0, "JPEG")
+    expect["copy_of_good"] = {"evidence_id": evidence("c2", "copy-of-good.jpg", good_data, "JPEG"), "file": "copy-of-good.jpg", "sha256": hashlib.sha256(good_data).hexdigest()}
 
     (out / "seed.sql").write_text("\n".join(seed) + "\n", encoding="utf-8")
     (out / "expect.json").write_text(json.dumps(expect, ensure_ascii=False, indent=1), encoding="utf-8")

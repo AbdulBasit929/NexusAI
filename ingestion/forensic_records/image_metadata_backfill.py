@@ -95,6 +95,7 @@ def picture_sql(row: dict[str, Any], item: dict[str, Any], summary: dict[str, An
     t, c, e, v, sha = row["tenant_id"], row["collection_id"], row["evidence_id"], row["version_id"], row["sha256"]
     run_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{PIPELINE_ID}:{t}:{c}:{e}:{v}:{IMAGE_METADATA_VERSION}"))
     key = f"{PIPELINE_ID}:{e}:{v}:{IMAGE_METADATA_VERSION}"
+    scoped_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{v}:{item['observation_id']}"))      # the same formula as media_artifact_scope.scoped_artifact_id
     payload = item["payload"]
     artifact_metadata = {
         "observation_id": item["observation_id"], "observation_contract": item["contract_version"], "observation_type": item["observation_type"], "observation": payload, "candidate": payload.get("candidate"),
@@ -110,12 +111,16 @@ def picture_sql(row: dict[str, Any], item: dict[str, Any], summary: dict[str, An
         f"VALUES ({q(run_id)}, {q(t)}, {q(c)}, {q(e)}, {q(v)}, 'extract', {q(PIPELINE_ID)}, {q(IMAGE_METADATA_VERSION)}, 'image_metadata', {q(IMAGE_METADATA_VERSION)}, {qj({'switch': 'metadata only; no other reading is run'})},",
         f"  {q(key)}, 'running', 1, {q(operator)}, now(), now(), {q(sha)}, '{{}}'::jsonb, {qj(run_metadata)})",
         "ON CONFLICT (tenant_id, collection_id, idempotency_key) DO NOTHING;",
+        # The artifact id is a content id (the file's hash and the reader version), the same for every copy of the same bytes. Like the worker (media_artifact_scope.resolve_media_artifact_id) a copy that lives in
+        # another evidence version gets an id of its own, uuid5(version id : content id); without this the second copy's insert is ignored by ON CONFLICT and that picture ends up with a run and no observation
+        # (found on the first live apply: 6 of 146 pictures are copies of a picture in another case).
         "INSERT INTO forensic.derived_artifacts (artifact_id, tenant_id, collection_id, evidence_id, version_id, run_id, artifact_type, media_type, processing_status, confidence, citation_locator, metadata, warnings)",
-        f"VALUES ({q(item['observation_id'])}, {q(t)}, {q(c)}, {q(e)}, {q(v)}, {q(run_id)}, {q(item['contract_version'])}, 'application/json', 'completed', NULL, {qj(item['citation_locator'])}, {qj(artifact_metadata)}, {qj(list(item['warnings']))})",
+        f"SELECT CASE WHEN EXISTS (SELECT 1 FROM forensic.derived_artifacts x WHERE x.artifact_id = {q(item['observation_id'])}::uuid AND x.version_id <> {q(v)}::uuid) THEN {q(scoped_id)}::uuid ELSE {q(item['observation_id'])}::uuid END, "
+        f"{q(t)}, {q(c)}, {q(e)}::uuid, {q(v)}::uuid, {q(run_id)}::uuid, {q(item['contract_version'])}, 'application/json', 'completed', NULL, {qj(item['citation_locator'])}, {qj(artifact_metadata)}, {qj(list(item['warnings']))}",
         "ON CONFLICT (artifact_id) DO NOTHING;",
-        f"UPDATE forensic.processing_runs SET status = 'succeeded', completed_at = now(), output_manifest = jsonb_build_object('observation_count', 1, 'backfill', true) WHERE run_id = {q(run_id)} AND status = 'running';",
+        f"UPDATE forensic.processing_runs SET status = 'succeeded', completed_at = now(), output_manifest = jsonb_build_object('observation_count', (SELECT count(*) FROM forensic.derived_artifacts d WHERE d.run_id = {q(run_id)}::uuid), 'backfill', true) WHERE run_id = {q(run_id)} AND status = 'running';",
         "INSERT INTO forensic.records_audit_log (tenant_id, user_id, action, collection_id, file_id, batch_id, details)",
-        f"SELECT {q(t)}, {q(operator)}, 'media.backfill.image_metadata', {q(c)}, NULL, NULL, {qj(audit)}",
+        f"SELECT {q(t)}, {q(operator)}, 'media.backfill.image_metadata', {q(c)}, NULL, NULL, {qj(audit)} || jsonb_build_object('stored_artifact_id', (SELECT d.artifact_id FROM forensic.derived_artifacts d WHERE d.run_id = {q(run_id)}::uuid AND d.artifact_type = {q(item['contract_version'])} LIMIT 1))",
         f"WHERE NOT EXISTS (SELECT 1 FROM forensic.records_audit_log a WHERE a.tenant_id = {q(t)} AND a.action = 'media.backfill.image_metadata' AND a.details ->> 'run_id' = {q(run_id)});",
         "",
     ])

@@ -159,9 +159,16 @@ class Build(unittest.TestCase):
         path = self.spool / "objects" / SCOPE / sha[:2] / sha
         items, _ = image_metadata_packets(path, {"source_sha256": sha, "source_file": "a.jpg", "evidence_id": r["evidence_id"], "version_id": r["version_id"]})
         self.assertIn(items[0]["observation_id"], sql)
-        line = next(l for l in sql.splitlines() if l.startswith("VALUES ('" + items[0]["observation_id"]))     # json.dumps never writes a physical newline, so the artifact is one line
-        m = re.search(r"NULL, '(\{.*?\})'::jsonb, '(\{.*\})'::jsonb, '(\[[^']*\])'::jsonb\)$", line)
+        line = next(l for l in sql.splitlines() if l.startswith("SELECT CASE WHEN EXISTS"))      # json.dumps never writes a physical newline, so the artifact is one line
+        m = re.search(r"NULL, '(\{.*?\})'::jsonb, '(\{.*\})'::jsonb, '(\[[^']*\])'::jsonb$", line)
         self.assertIsNotNone(m)
+        # a copy of the same bytes in another evidence version gets the id the worker would give it (media_artifact_scope): uuid5 of "<version id>:<content id>"
+        import uuid
+
+        scoped = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{r['version_id']}:{items[0]['observation_id']}"))
+        id_line = line
+        self.assertIn(f"THEN '{scoped}'::uuid ELSE '{items[0]['observation_id']}'::uuid END", id_line)
+        self.assertIn(f"x.version_id <> '{r['version_id']}'::uuid", id_line)
         self.assertEqual(json.loads(m.group(1))["scope"], "full_image")
         stored = json.loads(m.group(2).replace("''", "'"))
         self.assertEqual(stored["observation"], items[0]["payload"])

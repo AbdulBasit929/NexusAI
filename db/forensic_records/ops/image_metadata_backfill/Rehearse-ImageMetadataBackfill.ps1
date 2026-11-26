@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Starts a disposable container from an image already on this machine (it never pulls), applies migrations 001 to 011, the runtime-role grants, 012 to 015, 016 and 017 (the analyst schema and role) as a fresh database
-  would see them, then 046 and 044 (both live already), a made-up spool with ten registered pictures, the real wrapper script in plan and apply mode against it, a second apply of the same SQL, a second plan, and the rollback and the restore.
+  would see them, then 046 and 044 (both live already), a made-up spool with eleven registered pictures, the real wrapper script in plan and apply mode against it, a second apply of the same SQL, a second plan, and the rollback and the restore.
   The container has no published port and a random password that is never printed; it is removed with its data volume at the end.
 
 .EXAMPLE
@@ -89,7 +89,7 @@ try {
     [void](Invoke-Psql '046_supersede_replaced_readings.sql')
     [void](Invoke-Psql '044_image_files_view.sql')
   }
-  Step 'fixture: a made-up spool and ten registered pictures (good, stripped, tampered, missing, unverified, with an observation, another case)' {
+  Step 'fixture: a made-up spool and eleven registered pictures (good, stripped, tampered, missing, unverified, with an observation, another case, a copy of good.jpg in another case)' {
     if (Test-Path $Fixture) { Remove-Item -Recurse -Force $Fixture }
     New-Item -ItemType Directory -Path $Fixture | Out-Null
     $r = Invoke-Docker @('run', '--rm', '--memory', '1g', '--entrypoint', 'python', '-v', "${RepoRoot}:/repo:ro", '-v', "${Fixture}:/out", '-w', '/repo', '-e', 'PYTHONDONTWRITEBYTECODE=1', 'nexusai-media-eval:latest', 'tools/showcase/build_backfill_rehearsal.py', '/out')
@@ -98,7 +98,7 @@ try {
     if ($cp.Exit -ne 0) { throw 'could not copy the seed' }
     $s = Invoke-Docker @('exec', $Container, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'localrecall', '-d', 'localrecall', '-q', '-f', '/tmp/seed.sql')
     if ($s.Exit -ne 0) { throw "seed failed: $($s.Output)" }
-    Same (Psql-Scalar "SELECT count(*) FROM forensic.evidence_items WHERE tenant_id = 'bf-smoke' AND modality = 'image'") '10' 'pictures registered'
+    Same (Psql-Scalar "SELECT count(*) FROM forensic.evidence_items WHERE tenant_id = 'bf-smoke' AND modality = 'image'") '11' 'pictures registered'
     Same (Psql-Scalar "SELECT count(*) FROM forensic.derived_artifacts WHERE artifact_type = 'forensics.image-metadata/v1'") '1' 'observations before the backfill'
   }
   $expect = Get-Content -Raw -Encoding utf8 "$Fixture/expect.json" | ConvertFrom-Json
@@ -163,6 +163,18 @@ try {
     Same (Psql-Scalar "SELECT count(*) FROM forensic.records_audit_log WHERE action = 'media.backfill.image_metadata.rollback'") '1' 'rollback audit line'
     Same (Psql-Scalar "SELECT coalesce(sum(forensic.restore_superseded_artifacts(run_id)), 0) FROM forensic.processing_runs WHERE pipeline_id = 'image-metadata-backfill'") '5' 'restored by the 046 mark'
     Same (View-Rows) '6' 'view rows after the restore'
+  }
+  Step 'a copy of good.jpg in the other case: the case is backfilled and BOTH its pictures are stored, the copy under an id of its own' {
+    $apply = & $Bash $wrapper --tenant bf-smoke --collection c2 --apply 2>&1 | Out-String
+    Check ($apply -match 'applied: metadata observations of the case 0 -> 2') "backfill of c2: $apply"
+    Same (Psql-Scalar "SELECT count(*) FROM forensic.derived_artifacts WHERE artifact_type = 'forensics.image-metadata/v1' AND collection_id = 'c2' AND processing_status = 'completed'") '2' 'observations of c2 (the copy must not be dropped by an id collision)'
+    $copy = $expect.copy_of_good.evidence_id
+    $good = $expect.emitted[0].evidence_id
+    Same (Psql-Scalar "SELECT (d.artifact_id::text <> d.metadata->>'observation_id') FROM forensic.derived_artifacts d WHERE d.evidence_id = '$copy' AND d.artifact_type = 'forensics.image-metadata/v1'") 't' 'the copy is stored under a scoped id, different from the content id it carries'
+    Same (Psql-Scalar "SELECT (d.artifact_id::text = d.metadata->>'observation_id') FROM forensic.derived_artifacts d WHERE d.evidence_id = '$good' AND d.artifact_type = 'forensics.image-metadata/v1' AND d.processing_status = 'completed'") 't' 'the first picture keeps the content id'
+    Same (Psql-Scalar "SELECT (a.details ->> 'stored_artifact_id') = d.artifact_id::text FROM forensic.records_audit_log a JOIN forensic.derived_artifacts d ON d.run_id::text = a.details ->> 'run_id' WHERE a.action = 'media.backfill.image_metadata' AND d.evidence_id = '$copy'") 't' 'the audit line names the artifact that was actually stored'
+    Same (Psql-Last "SELECT set_config('app.tenant_id', 'bf-smoke', true), set_config('app.collection_id', 'c2', true); SELECT count(*) FROM analyst.v_image_files") '2' 'rows of analyst.v_image_files for c2'
+    Same (Psql-Scalar "SELECT count(*) FROM forensic.processing_runs r WHERE r.pipeline_id = 'image-metadata-backfill' AND r.collection_id = 'c2' AND NOT EXISTS (SELECT 1 FROM forensic.derived_artifacts d WHERE d.run_id = r.run_id)") '0' 'a backfill run without an observation'
   }
   Remove-Item Env:\PG_CONTAINER, Env:\SPOOL_BIND, Env:\WORKER_IMAGE, Env:\TOOL_PYTHONPATH, Env:\EXTRA_DOCKER_ARGS, Env:\OUT_DIR, Env:\BACKUP_CHECK -ErrorAction SilentlyContinue
   Write-Host 'image metadata backfill rehearsal passed'
