@@ -70,15 +70,21 @@ const FAST_CHANGE_MIN_DETECTIONS = 3
 export function cutMarks(data, durationHint = 0) {
   const duration = seconds(data && data.overview && data.overview.duration_seconds) || seconds(durationHint) || 0
   if (!(duration > 0)) return []
-  const times = ((data && data.shot_cuts) || []).map(cut => Number(cut.at_seconds)).filter(Number.isFinite).sort((a, b) => a - b)
+  // A cut the worker stored after it began merging close detections says how many it stands for (detections) and when the last fired (end_seconds); an older one stands for one detection.
+  const entries = ((data && data.shot_cuts) || [])
+    .map(cut => ({ at: Number(cut.at_seconds), end: Number(cut.end_seconds), count: Math.floor(Number(cut.detections)) }))
+    .filter(entry => Number.isFinite(entry.at))
+    .sort((a, b) => a.at - b.at)
   const runs = []
-  for (const at of times) {
+  for (const entry of entries) {
+    const end = Number.isFinite(entry.end) && entry.end >= entry.at ? entry.end : entry.at
+    const count = entry.count >= 1 ? entry.count : 1
     const last = runs[runs.length - 1]
-    if (last && at - last.end <= SAME_EVENT_GAP_SECONDS) {
-      last.end = at
-      last.count += 1
+    if (last && entry.at - last.end <= SAME_EVENT_GAP_SECONDS) {
+      last.end = Math.max(last.end, end)
+      last.count += count
     } else {
-      runs.push({ start: at, end: at, count: 1 })
+      runs.push({ start: entry.at, end, count })
     }
   }
   const share = value => Math.min(100, Math.max(0, (value / duration) * 100))

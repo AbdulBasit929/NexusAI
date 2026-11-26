@@ -50,6 +50,16 @@ describe('video overview model', () => {
     expect(cutMarks({ overview: { duration_seconds: 15 }, shot_cuts: [{ at_seconds: 9 }, { at_seconds: 3 }] }).map(mark => mark.at)).toEqual([3, 9])
   })
 
+  it('trusts the detections a stored cut stands for, and still merges older single detections around it', () => {
+    const stored = cutMarks({ overview: { duration_seconds: 40 }, shot_cuts: [{ at_seconds: 4.72, detections: 2, end_seconds: 5.12 }, { at_seconds: 14, detections: 27, end_seconds: 19.8 }, { at_seconds: 30 }] })
+    expect(stored.map(mark => [mark.kind, mark.label, mark.count])).toEqual([['cut', '0:04', 2], ['fast', '0:14 to 0:19', 27], ['cut', '0:30', 1]])
+    expect(stored[1].width).toBeGreaterThan(10)
+    const mixed = cutMarks({ overview: { duration_seconds: 40 }, shot_cuts: [{ at_seconds: 14, detections: 2, end_seconds: 14.2 }, { at_seconds: 14.4 }] })
+    expect(mixed).toHaveLength(1)
+    expect(mixed[0]).toMatchObject({ kind: 'fast', count: 3 })
+    expect(cutMarks({ overview: { duration_seconds: 40 }, shot_cuts: [{ at_seconds: 9, detections: 'x', end_seconds: 2 }] })[0]).toMatchObject({ kind: 'cut', count: 1, end: 9 })
+  })
+
   it('says how far the plate answers reach, and what stopped the reading', () => {
     const coverage = plateCoverage(data)
     expect(coverage.tone).toBe('caution')
