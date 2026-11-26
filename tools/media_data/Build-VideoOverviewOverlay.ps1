@@ -14,7 +14,9 @@
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Tag,
-  [string]$BaseTag = 'latest'
+  [string]$BaseTag = 'latest',
+  # The base image already carries the patched media_pipeline.py (a later change of video_overview.py only): copy just the module and patch nothing.
+  [switch]$ModuleOnly
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -38,17 +40,19 @@ try {
   $module = Join-Path $source 'video_overview.py'
   if (-not (Test-Path -LiteralPath $module)) { throw "missing source file: $module" }
   Copy-Item -LiteralPath $module -Destination (Join-Path $context 'video_overview.py')
-  $extracted = Join-Path $context 'image_media_pipeline.py'
-  $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  $container = (& docker create $base 2>$null | Out-String).Trim()
-  & docker cp "$($container):/app/media_pipeline.py" $extracted 2>&1 | Out-Null
-  & docker rm $container 2>&1 | Out-Null
-  $ErrorActionPreference = $previous
-  if (-not (Test-Path -LiteralPath $extracted)) { throw 'could not extract media_pipeline.py from the image' }
-  & python -X utf-8 (Join-Path $PSScriptRoot 'patch_image_media_pipeline_video_overview.py') $extracted (Join-Path $context 'media_pipeline.py')
-  if ($LASTEXITCODE -ne 0) { throw 'the image media_pipeline.py did not match the expected text (or is already patched); nothing was built' }
-  Remove-Item -LiteralPath $extracted
-  $files = @('media_pipeline.py', 'video_overview.py')
+  if (-not $ModuleOnly) {
+    $extracted = Join-Path $context 'image_media_pipeline.py'
+    $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $container = (& docker create $base 2>$null | Out-String).Trim()
+    & docker cp "$($container):/app/media_pipeline.py" $extracted 2>&1 | Out-Null
+    & docker rm $container 2>&1 | Out-Null
+    $ErrorActionPreference = $previous
+    if (-not (Test-Path -LiteralPath $extracted)) { throw 'could not extract media_pipeline.py from the image' }
+    & python -X utf-8 (Join-Path $PSScriptRoot 'patch_image_media_pipeline_video_overview.py') $extracted (Join-Path $context 'media_pipeline.py')
+    if ($LASTEXITCODE -ne 0) { throw 'the image media_pipeline.py did not match the expected text (or is already patched); nothing was built' }
+    Remove-Item -LiteralPath $extracted
+  }
+  $files = if ($ModuleOnly) { @('video_overview.py') } else { @('media_pipeline.py', 'video_overview.py') }
   $lines = @("FROM $base") + ($files | ForEach-Object { "COPY $_ /app/$_" })
   Set-Content -LiteralPath (Join-Path $context 'Dockerfile') -Value $lines -Encoding ascii
   Invoke-Docker @('build', '-t', $output, $context)

@@ -20,7 +20,7 @@ from typing import Any, Iterator
 
 import numpy as np
 
-OVERVIEW_VERSION = "video-overview-1.0.0-development"
+OVERVIEW_VERSION = "video-overview-1.1.0-development"
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
