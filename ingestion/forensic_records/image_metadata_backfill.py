@@ -50,12 +50,14 @@ def object_path(spool_root: Path, storage_uri: str, sha256: str) -> Path:
         raise Skip("the storage URI names a different hash than the evidence record")
     root = spool_root.resolve(strict=True) / "objects"
     candidate = root / scope / content_hash[:2] / content_hash
-    if candidate.is_symlink():
-        raise Skip("the original is a symbolic link")
     try:
+        if candidate.is_symlink():
+            raise Skip("the original is a symbolic link")
         resolved = candidate.resolve(strict=True)
     except FileNotFoundError:
         raise Skip("the original is not in the spool")
+    except OSError as exc:      # for example the spool is not readable by this user: a reason, never a crash
+        raise Skip(f"the original cannot be read here ({exc.strerror or type(exc).__name__})")
     if not resolved.is_relative_to(root):
         raise Skip("the original resolves outside the spool")
     return resolved
@@ -65,10 +67,13 @@ def verify_original(path: Path, sha256: str, size_bytes: int | None) -> None:
     """The SHA-256 (and size, when recorded) of the file must equal the record before the file is interpreted; read in blocks, never fully in memory."""
     digest = hashlib.sha256()
     total = 0
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-            total += len(block)
+    try:
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(block)
+                total += len(block)
+    except OSError as exc:
+        raise Skip(f"the original cannot be read here ({exc.strerror or type(exc).__name__})")
     if size_bytes is not None and total != int(size_bytes):
         raise Skip(f"the original has {total} bytes, the record says {size_bytes}")
     if digest.hexdigest() != sha256:

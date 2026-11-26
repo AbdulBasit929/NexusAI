@@ -57,8 +57,11 @@ say "case $TENANT / $COLLECTION: $(wc -l < "$TARGETS") picture(s) without a meta
 if [ -n "${SPOOL_BIND:-}" ]; then SPOOL_MOUNT="$SPOOL_BIND:/data/forensic/spool:ro"; else SPOOL_MOUNT="${SPOOL_VOLUME:-nexusai_forensic_spool}:/data/forensic/spool:ro"; fi
 TOOL="$(cygpath -m "$REPO/ingestion/forensic_records/image_metadata_backfill.py")"
 LIMIT_ARG=(); [ -n "$LIMIT" ] && LIMIT_ARG=(--limit "$LIMIT")
+# the spool belongs to the worker's user (mode 750): run as that user, as the worker does (found on the first live plan run)
+if [ -z "${WORKER_USER+x}" ]; then WORKER_USER="$(docker inspect nexusai-forensic-records-worker-1 --format '{{.Config.User}}' 2>/dev/null)"; fi
+USER_ARG=(); [ -n "$WORKER_USER" ] && USER_ARG=(--user "$WORKER_USER")
 # shellcheck disable=SC2086
-docker run --rm -i --network none -v "$SPOOL_MOUNT" -v "$TOOL:/tool/image_metadata_backfill.py:ro" -e "PYTHONPATH=${TOOL_PYTHONPATH:-/app}" -e PYTHONDONTWRITEBYTECODE=1 ${EXTRA_DOCKER_ARGS:-} \
+docker run --rm -i --network none "${USER_ARG[@]}" -v "$SPOOL_MOUNT" -v "$TOOL:/tool/image_metadata_backfill.py:ro" -e "PYTHONPATH=${TOOL_PYTHONPATH:-/app}" -e PYTHONDONTWRITEBYTECODE=1 ${EXTRA_DOCKER_ARGS:-} \
   --entrypoint python "$IMAGE" /tool/image_metadata_backfill.py --spool-root /data/forensic/spool --operator "operator:media-session" --approval "$APPROVAL" "${LIMIT_ARG[@]}" \
   < "$TARGETS" > "$SQLFILE" 2> "$SUMMARY" || { cat "$SUMMARY"; stop "the tool failed"; }
 python -I -c "

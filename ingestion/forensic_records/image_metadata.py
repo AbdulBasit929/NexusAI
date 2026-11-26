@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-IMAGE_METADATA_VERSION = "image-metadata-1.0.1-development"
+IMAGE_METADATA_VERSION = "image-metadata-1.0.2-development"
 IMAGE_METADATA_CONTRACT = "forensics.image-metadata/v1"
 
 MAX_READ = 16 * 1024 * 1024          # no single read is larger than this
@@ -322,8 +322,10 @@ def fields_from_exif(tiff: dict[str, Any], fields: dict, problems: list[str]) ->
                 _put(fields, "gps.timestamp_utc", moment.strftime("%Y-%m-%dT%H:%M:%SZ"))
             except (ValueError, OverflowError):
                 problems.append("GPS time stamp is not a real time")
-    elif gps:
-        problems.append("GPS IFD present without a usable latitude and longitude")
+    elif set(gps) - {0x0000}:
+        # a GPS block that holds only the version id is the stub cameras write when location is off (32 of 98 real Orion pictures): nothing was dropped, so nothing is reported (amendment A3);
+        # any other GPS tag without a usable position is something the file states that is not reported, so it is named
+        problems.append("GPS tags present without a usable latitude and longitude")
     return {"original": original, "modified": modified, "thumb": ifd1}
 
 

@@ -61,6 +61,28 @@ class Paths(unittest.TestCase):
             bf.verify_original(path, other, len(data))
         self.assertIn("SHA-256", str(ctx.exception))
 
+    def test_an_unreadable_spool_is_a_reason_not_a_crash(self):
+        # found on the live plan run: the spool is owned by the worker's user and a different user gets "permission denied"
+        from unittest import mock
+
+        data, _, _ = gen.plant(6, 0, "JPEG")
+        sha = retain(self.spool, data)
+        uri = f"forensic-spool://sha256-scope-v1/{SCOPE}/{sha}"
+        with mock.patch.object(Path, "is_symlink", side_effect=PermissionError(13, "Permission denied")):
+            with self.assertRaises(bf.Skip) as ctx:
+                bf.object_path(self.spool, uri, sha)
+        self.assertIn("cannot be read here", str(ctx.exception))
+        path = bf.object_path(self.spool, uri, sha)
+        with mock.patch.object(Path, "open", side_effect=PermissionError(13, "Permission denied")):
+            with self.assertRaises(bf.Skip) as ctx:
+                bf.verify_original(path, sha, len(data))
+        self.assertIn("cannot be read here", str(ctx.exception))
+        rows = [row(sha, 1, "a.jpg", len(data))]
+        with mock.patch.object(Path, "is_symlink", side_effect=PermissionError(13, "Permission denied")):
+            sql, summary = bf.build(rows, self.spool, "operator:test", "owner, chat")
+        self.assertEqual((summary["emitted"], len(summary["skipped"])), (0, 1))
+        self.assertIn("COMMIT;", sql)
+
     def test_a_symbolic_link_in_the_spool_is_refused(self):
         data, _, _ = gen.plant(2, 0, "JPEG")
         sha = hashlib.sha256(data).hexdigest()

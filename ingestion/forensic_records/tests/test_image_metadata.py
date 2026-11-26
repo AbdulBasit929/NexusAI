@@ -37,6 +37,8 @@ class PlantedPictures(unittest.TestCase):
             read = read_image_metadata(self.dir / entry["file"])
             flat = flatten(read["fields"])
             for path, value in entry["truth"].items():
+                if path.startswith("_"):      # notes about the planting, not fields
+                    continue
                 self.assertTrue(same(path, flat.get(path), value), (entry["file"], path, flat.get(path), value))
             self.assertEqual(sorted(set(flat) - set(entry["truth"]) - {"width", "height"}), [], entry["file"])   # the picture's size is a container fact, present even in a stripped file
             for name, expected in entry["indicators"].items():
@@ -110,6 +112,24 @@ class Hostile(unittest.TestCase):
         text = " | ".join(read["problems"])
         for label in ("orientation", "exposure time", "ISO"):
             self.assertIn(label, text)
+
+    def test_a_gps_stub_is_silent_and_a_gps_block_with_other_tags_but_no_position_is_named(self):
+        # found on the live backfill plan: 32 of 98 real pictures carry a GPS block with only the version id (location off); that is not a problem. A block with other tags and no usable position is.
+        def read(gps):
+            tiff = gen.build_tiff("II", [(0x010F, gen.ASCII, b"Cam\0")], None, gps)
+            data = gen.jpeg_insert(gen.jpeg_bytes(gen.pixels(gen.random.Random(4), 64, 48)), [gen.app(0xE1, b"Exif\0\0" + tiff)])
+            (self.dir / "gps.jpg").write_bytes(data)
+            return read_image_metadata(self.dir / "gps.jpg")
+
+        stub = read([(0x0000, gen.BYTE, bytes([2, 3, 0, 0]))])
+        self.assertEqual([p for p in stub["problems"] if "GPS" in p], [])
+        self.assertNotIn("gps", stub["fields"])
+        for extra in ([(0x0000, gen.BYTE, bytes([2, 3, 0, 0])), (0x001D, gen.ASCII, b"2024:03:05\0")],
+                      [(0x0001, gen.ASCII, b"N\0"), (0x0002, gen.RATIONAL, [(10, 1), (0, 1), (0, 1)])],
+                      [(0x0001, gen.ASCII, b"N\0"), (0x0002, gen.RATIONAL, [(10, 1), (0, 0), (0, 1)]), (0x0003, gen.ASCII, b"E\0"), (0x0004, gen.RATIONAL, [(70, 1), (0, 1), (0, 1)])]):
+            named = read(extra)
+            self.assertTrue(any("GPS" in p for p in named["problems"]), extra)
+            self.assertNotIn("gps", named["fields"])
 
     def test_a_file_that_is_missing_is_reported_not_raised(self):
         read = read_image_metadata(self.dir / "nope.jpg")

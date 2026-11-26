@@ -34,7 +34,8 @@ def main() -> int:
     fields_total = fields_wrong = invented_total = 0
     utc_expected = utc_wrong = utc_invented = 0
     ind_total = ind_wrong = 0
-    failures: dict[str, list] = {"M1": [], "M2": [], "M3": [], "M5": []}
+    gps_total = gps_wrong = 0
+    failures: dict[str, list] = {"M1": [], "M2": [], "M3": [], "M5": [], "M9": []}
     slow = 0
     for entry in planted:
         started = time.monotonic()
@@ -43,7 +44,16 @@ def main() -> int:
             slow += 1
         flat = flatten(result["fields"])
         truth = entry["truth"]
+        note = truth.get("_gps_note")             # amendment A3: a GPS block with only the version id is silent, one with other tags and no position is named
+        if note in ("stub", "partial"):
+            gps_total += 1
+            named = any("GPS" in p for p in result["problems"])
+            if named != (note == "partial"):
+                gps_wrong += 1
+                failures["M9"].append((entry["file"], note, "a GPS problem was reported" if named else "no GPS problem was reported", "silent" if note == "stub" else "named"))
         for path, value in truth.items():
+            if path.startswith("_"):
+                continue
             fields_total += 1
             read = flat.get(path)
             if path.startswith("time.") and path.endswith(".utc"):
@@ -82,6 +92,7 @@ def main() -> int:
     print(f"M2 invented fields: planted set {invented_total}, stripped files with anything beyond the size {stripped_found} (fields {stripped_invented})  -> {'MET' if invented_total == 0 and stripped_found == 0 else 'NOT MET'}")
     print(f"M3 time semantics: UTC instants right {utc_expected - utc_wrong}/{utc_expected}, UTC without a planted offset {utc_invented}  -> {'MET' if utc_wrong == 0 and utc_invented == 0 else 'NOT MET'}")
     print(f"M5 indicators right: {ind_total - ind_wrong}/{ind_total}  -> {'MET' if ind_wrong == 0 else 'NOT MET'}")
+    print(f"M9 GPS stubs silent and partial GPS blocks named: {gps_total - gps_wrong}/{gps_total}  -> {'MET' if gps_wrong == 0 and gps_total > 0 else 'NOT MET'}")
     for gate, rows in failures.items():
         for row in rows[:12]:
             print(f"  {gate} fail:", row)

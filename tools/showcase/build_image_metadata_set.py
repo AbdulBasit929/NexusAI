@@ -26,7 +26,7 @@ from pathlib import Path
 from PIL import Image
 
 DEV = range(1, 21)
-SEALED = range(101, 301)    # 101-200 were read once on 2026-11-26 (spent); 201-300 are the range for the reader as changed by amendment A2
+SEALED = range(101, 401)    # 101-200 and 201-300 were read once on 2026-11-26 (spent); 301-400 are the range for the reader as changed by amendment A3
 
 # TIFF types
 BYTE, ASCII, SHORT, LONG, RATIONAL, UNDEFINED, SRATIONAL = 1, 2, 3, 4, 5, 7, 10
@@ -445,7 +445,16 @@ def plant(seed: int, index: int, fmt: str) -> tuple[bytes, dict, dict]:
             truth["exposure.flash"] = flash
         if exif:
             exif.append((0x9000, UNDEFINED, b"0232"))
-        if maybe(0.55):
+        gps_roll = rng.random()
+        if gps_roll >= 0.88:
+            # the stub cameras write when location is off: only the version id (amendment A3: the reader must say nothing about it)
+            gps.append((0x0000, BYTE, bytes([2, 3, 0, 0])))
+            truth["_gps_note"] = "stub"
+        elif gps_roll >= 0.80:
+            # a partial block: a latitude with no reference pair for the longitude (amendment A3: the reader must name it, and report no position)
+            gps += [(0x0000, BYTE, bytes([2, 3, 0, 0])), (0x0001, ASCII, b"N\0"), (0x0002, RATIONAL, [(10, 1), (0, 1), (0, 1)])]
+            truth["_gps_note"] = "partial"
+        elif gps_roll < 0.55:
             lat = rng.uniform(0, 89.9999) * rng.choice([1, -1])
             lon = rng.uniform(0, 179.9999) * rng.choice([1, -1])
             lat_r, lat_t = _dms(rng, abs(lat))
