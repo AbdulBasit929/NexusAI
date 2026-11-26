@@ -39,6 +39,17 @@ describe('video overview model', () => {
     expect(stripSegments({ overview: null, motion_intervals: [{ start_seconds: 1, end_seconds: 2 }] }, 100)).toHaveLength(1)
   })
 
+  it('shows a run of close detections as one fast-changing stretch and one or two as a shot change (real footage fires again and again while the camera moves)', () => {
+    const times = [1.12, 1.32, 1.52, 1.72, 2.72, 2.92, 3.12, 8.76, 8.96, 10.8, 12.4]
+    const marks = cutMarks({ overview: { duration_seconds: 15 }, shot_cuts: times.map(at_seconds => ({ at_seconds })) })
+    expect(marks.map(mark => [mark.kind, mark.label, mark.count])).toEqual([['fast', '0:01', 4], ['fast', '0:02', 3], ['cut', '0:08', 2], ['cut', '0:10', 1], ['cut', '0:12', 1]])
+    const long = cutMarks({ overview: { duration_seconds: 40 }, shot_cuts: Array.from({ length: 30 }, (_, i) => ({ at_seconds: 14 + i * 0.2 })) })
+    expect(long).toHaveLength(1)
+    expect(long[0]).toMatchObject({ kind: 'fast', label: '0:14 to 0:19', count: 30 })
+    expect(long[0].width).toBeGreaterThan(10)
+    expect(cutMarks({ overview: { duration_seconds: 15 }, shot_cuts: [{ at_seconds: 9 }, { at_seconds: 3 }] }).map(mark => mark.at)).toEqual([3, 9])
+  })
+
   it('says how far the plate answers reach, and what stopped the reading', () => {
     const coverage = plateCoverage(data)
     expect(coverage.tone).toBe('caution')

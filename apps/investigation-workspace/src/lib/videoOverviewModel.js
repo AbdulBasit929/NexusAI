@@ -61,10 +61,32 @@ export function stripSegments(data, durationHint = 0) {
   })
 }
 
+// Detections of the worker that follow each other by no more than this are one event: a real cut fires once or twice, a moving camera or passing lights fire again and again.
+const SAME_EVENT_GAP_SECONDS = 0.45
+const FAST_CHANGE_MIN_DETECTIONS = 3
+
+// The marks of the strip. A run of three or more close detections is one stretch where the picture keeps changing fast ('fast', from its first to its last detection); one or two are a shot change ('cut', at the
+// first). The stored detections are not changed: this only decides how they are shown.
 export function cutMarks(data, durationHint = 0) {
   const duration = seconds(data && data.overview && data.overview.duration_seconds) || seconds(durationHint) || 0
   if (!(duration > 0)) return []
-  return ((data && data.shot_cuts) || []).map((cut, index) => ({ id: `cut-${index}`, at: Number(cut.at_seconds) || 0, left: Math.min(100, Math.max(0, ((Number(cut.at_seconds) || 0) / duration) * 100)), label: clockText(cut.at_seconds) }))
+  const times = ((data && data.shot_cuts) || []).map(cut => Number(cut.at_seconds)).filter(Number.isFinite).sort((a, b) => a - b)
+  const runs = []
+  for (const at of times) {
+    const last = runs[runs.length - 1]
+    if (last && at - last.end <= SAME_EVENT_GAP_SECONDS) {
+      last.end = at
+      last.count += 1
+    } else {
+      runs.push({ start: at, end: at, count: 1 })
+    }
+  }
+  const share = value => Math.min(100, Math.max(0, (value / duration) * 100))
+  return runs.map((run, index) => {
+    const fast = run.count >= FAST_CHANGE_MIN_DETECTIONS
+    const label = fast && run.end - run.start >= 1 ? `${clockText(run.start)} to ${clockText(run.end)}` : clockText(run.start)
+    return { id: `cut-${index}`, kind: fast ? 'fast' : 'cut', at: run.start, end: run.end, count: run.count, left: share(run.start), width: fast ? Math.max(0.6, share(run.end) - share(run.start)) : 0, label }
+  })
 }
 
 // What the plate reader read of this video: how far its answers reach. A plate that is not found may not have been looked for in the unread part.

@@ -5,7 +5,9 @@ import { clockText, cutMarks, motionSentence, overviewFacts, plateCoverage, stri
 // the plate reader read. Measurements of the picture to check against the video: nothing here says what moved or who. Shown only when the worker stored an overview or the plate reader stated its coverage.
 export function VideoOverview({ data, time = 0, onSeek, durationHint = 0 }) {
   const segments = useMemo(() => stripSegments(data, durationHint), [data, durationHint])
-  const cuts = useMemo(() => cutMarks(data, durationHint), [data, durationHint])
+  const marks = useMemo(() => cutMarks(data, durationHint), [data, durationHint])
+  const cuts = useMemo(() => marks.filter(mark => mark.kind === 'cut'), [marks])
+  const fast = useMemo(() => marks.filter(mark => mark.kind === 'fast'), [marks])
   const facts = overviewFacts(data)
   const motion = motionSentence(data)
   const coverage = plateCoverage(data)
@@ -24,7 +26,9 @@ export function VideoOverview({ data, time = 0, onSeek, durationHint = 0 }) {
           {segments.map(segment => (
             <button key={segment.id} type="button" className="vo__seg" style={{ insetInlineStart: `${segment.left}%`, inlineSize: `${segment.width}%` }} aria-label={`The picture changes from ${segment.label}`} onClick={() => onSeek?.(segment.start)} />
           ))}
-          {cuts.map(cut => <i key={cut.id} className="vo__cut" style={{ insetInlineStart: `${cut.left}%` }} title={`Shot change at ${cut.label}`} aria-hidden="true" />)}
+          {marks.map(mark => mark.kind === 'fast'
+            ? <i key={mark.id} className="vo__fast" style={{ insetInlineStart: `${mark.left}%`, inlineSize: `${mark.width}%` }} title={`The picture keeps changing fast, ${mark.label}`} aria-hidden="true" />
+            : <i key={mark.id} className="vo__cut" style={{ insetInlineStart: `${mark.left}%` }} title={`Shot change at ${mark.label}`} aria-hidden="true" />)}
           {playhead !== null ? <b className="vo__head-mark" style={{ insetInlineStart: `${playhead}%` }} aria-hidden="true" /> : null}
         </div>
       ) : null}
@@ -38,6 +42,7 @@ export function VideoOverview({ data, time = 0, onSeek, durationHint = 0 }) {
         </ol>
       ) : null}
       {cuts.length ? <p className="vo__line">Shot changes at {cuts.slice(0, 10).map((cut, index) => (<span key={cut.id}>{index ? ', ' : ''}<button type="button" className="vo__link" onClick={() => onSeek?.(cut.at)}>{cut.label}</button></span>))}{cuts.length > 10 ? ` and ${cuts.length - 10} more` : ''}.</p> : null}
+      {fast.length ? <p className="vo__line">The picture keeps changing fast (a moving camera or passing lights, for example) at {fast.slice(0, 6).map((mark, index) => (<span key={mark.id}>{index ? ', ' : ''}<button type="button" className="vo__link" onClick={() => onSeek?.(mark.at)}>{mark.label}</button></span>))}{fast.length > 6 ? ` and ${fast.length - 6} more` : ''}.</p> : null}
       {coverage ? (
         <div className={`vo__coverage vo__coverage--${coverage.tone}`} role="note">
           <strong>How much of this video the plate reader read</strong>

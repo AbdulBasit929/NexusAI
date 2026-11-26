@@ -11,6 +11,7 @@
   .vo__seg:hover { background: var(--nx-accent-hover); }
   .vo__seg:focus-visible { outline: 2px solid var(--nx-focus); outline-offset: 1px; }
   .vo__cut { position: absolute; inset-block: 0; inline-size: 2px; background: var(--nx-text-3); pointer-events: none; }
+  .vo__fast { position: absolute; inset-block: 0; min-inline-size: 3px; background: color-mix(in srgb, var(--nx-text-3) 45%, transparent); border-inline: 1px solid var(--nx-text-3); pointer-events: none; }
   .vo__head-mark { position: absolute; inset-block: 0; inline-size: 2px; background: var(--nx-warn); pointer-events: none; }
   .vo__list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
   .vo__list button, .vo__link { padding: 2px 8px; border: 1px solid var(--nx-border); border-radius: 999px; background: transparent; font: inherit; font-size: var(--nx-fs-sm); font-variant-numeric: tabular-nums; color: var(--nx-text); cursor: pointer; }
