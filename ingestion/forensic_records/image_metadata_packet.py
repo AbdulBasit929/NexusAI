@@ -24,11 +24,23 @@ def metadata_enabled() -> bool:
     return os.getenv("FORENSIC_IMAGE_METADATA", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _without_nul(value: Any) -> Any:
+    """PostgreSQL's jsonb refuses the NUL character (\\u0000), which one stray PNG text value could carry: it would fail the whole row and, in the worker, the job. Every string is stored without it."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {_without_nul(k): _without_nul(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_without_nul(v) for v in value]
+    return value
+
+
 def image_metadata_packets(path: str | Path, context: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The observation of one picture (as a dict of MediaObservation fields) and a summary for the result metadata. The id derives from the source hash and the reader's version, so the same file and the
     same reader give the same id (a replay stores nothing twice) and a newer reader stores a reading of its own (migration 046 then replaces the older one)."""
     sha, source_file = str(context["source_sha256"]), str(context["source_file"])
     read = read_image_metadata(path)
+    read = _without_nul(read)
     payload = {
         "metadata": read["fields"], "file": read["file"], "present": read["present"], "indicators": read["indicators"], "problems": read["problems"], "metadata_found": read["metadata_found"],
         "readable": read["readable"], "reading": READING,

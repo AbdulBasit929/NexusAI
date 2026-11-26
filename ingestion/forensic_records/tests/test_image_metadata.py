@@ -137,6 +137,30 @@ class Packet(unittest.TestCase):
             self.assertLess(len(repr(item)), 20000)   # fields only: a thumbnail or pixel data would be larger
 
 
+class NulText(unittest.TestCase):
+    def test_a_nul_inside_a_text_value_never_reaches_the_stored_observation(self):
+        # jsonb refuses \u0000: a PNG text chunk whose value holds a NUL must come out without it, and the observation must be serialisable
+        import json
+
+        base = io_bytes_png()
+        chunk = gen.png_chunk(b"tEXt", b"Comment\0va\0lue") + gen.png_chunk(b"tEXt", b"Soft\0ware\0X")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nul.png"
+            path.write_bytes(gen.png_insert(base, [chunk]))
+            items, _ = image_metadata_packets(path, {"source_sha256": "f" * 64, "source_file": "nul.png", "evidence_id": "e", "version_id": "v"})
+        text = json.dumps(items[0]["payload"], ensure_ascii=True)
+        self.assertNotIn("\\u0000", text)
+        self.assertEqual(items[0]["payload"]["metadata"]["png"]["text"]["Comment"], "value")
+
+
+def io_bytes_png() -> bytes:
+    import io
+
+    buf = io.BytesIO()
+    gen.pixels(gen.random.Random(7), 32, 24).save(buf, "PNG")
+    return buf.getvalue()
+
+
 class Pipeline(unittest.TestCase):
     def test_the_pipeline_stores_the_metadata_observation_only_when_the_switch_is_on(self):
         from unittest import mock
