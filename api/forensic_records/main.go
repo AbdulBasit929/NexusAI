@@ -228,6 +228,7 @@ func main() {
 	mux.HandleFunc("GET /evidence/{evidence_id}/source-row", evidenceSourceRowHandler(db))
 	mux.HandleFunc("GET /evidence/{evidence_id}/file-rows", evidenceFileRowsHandler(db))
 	mux.HandleFunc("GET /evidence/{evidence_id}/reprocess-plan", evidenceReprocessPlanHandler(db))
+	mux.HandleFunc("GET /evidence/{evidence_id}/video-overview", videoOverviewHandler(db)) // the video overview and the plate reader's coverage statement of one video (video_overview.go, MF-1)
 	mux.HandleFunc("POST /evidence/{evidence_id}/reprocess", evidenceReprocessHandler(db, publisher))
 	mux.HandleFunc("GET /analysis/connections", connectionsHandler(db))
 	mux.HandleFunc("GET /analysis/places", placesHandler(db))
