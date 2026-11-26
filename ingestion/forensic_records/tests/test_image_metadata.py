@@ -1,0 +1,124 @@
+"""Unit tests of the image metadata reader (docs/data/image-metadata-preregistration-20261126.md). The planted pictures come from tools/showcase/build_image_metadata_set.py, which shares no code with the reader.
+Run: python -m unittest ingestion.forensic_records.tests.test_image_metadata (in the media evaluation image; Pillow is needed only to make the pixels)."""
+from __future__ import annotations
+
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "tools" / "showcase"))
+
+import build_image_metadata_set as gen  # noqa: E402
+from ingestion.forensic_records.image_metadata import flatten, read_image_metadata  # noqa: E402
+from ingestion.forensic_records.image_metadata_packet import image_metadata_packets  # noqa: E402
+
+
+def same(path: str, read, planted) -> bool:
+    if isinstance(planted, float) or isinstance(read, float):
+        tolerance = 1e-6 if path in ("gps.latitude", "gps.longitude") else max(1e-9, abs(planted) * 1e-9)
+        return isinstance(read, (int, float)) and abs(read - planted) <= tolerance
+    return read == planted
+
+
+class PlantedPictures(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_every_planted_field_is_read_back_and_nothing_else_is_invented(self):
+        manifest = gen.build(self.dir, [1, 2, 3], hostile=False)
+        for entry in manifest["files"]:
+            read = read_image_metadata(self.dir / entry["file"])
+            flat = flatten(read["fields"])
+            for path, value in entry["truth"].items():
+                self.assertTrue(same(path, flat.get(path), value), (entry["file"], path, flat.get(path), value))
+            self.assertEqual(sorted(set(flat) - set(entry["truth"]) - {"width", "height"}), [], entry["file"])   # the picture's size is a container fact, present even in a stripped file
+            for name, expected in entry["indicators"].items():
+                self.assertEqual(read["indicators"][name], expected, (entry["file"], name))
+            if entry["kind"] == "stripped":
+                self.assertFalse(read["metadata_found"], entry["file"])
+
+    def test_a_utc_instant_exists_only_where_the_file_states_an_offset(self):
+        manifest = gen.build(self.dir, [4, 5], hostile=False)
+        with_offset = without = 0
+        for entry in manifest["files"]:
+            flat = flatten(read_image_metadata(self.dir / entry["file"])["fields"])
+            for key in ("original", "digitized", "modified"):
+                if f"time.{key}.local" in flat:
+                    if f"time.{key}.offset" in flat:
+                        with_offset += 1
+                        self.assertIn(f"time.{key}.utc", flat)
+                    else:
+                        without += 1
+                        self.assertNotIn(f"time.{key}.utc", flat, entry["file"])
+        self.assertGreater(with_offset, 0)
+        self.assertGreater(without, 0)
+
+    def test_the_nonstandard_xmp_signature_some_software_writes_is_read(self):
+        rng_image = gen.pixels(gen.random.Random(1), 64, 48)
+        xmp = gen.build_xmp(gen.random.Random(2), {"creator_tool": "Test tool 1.0", "title": "Ein Titel"})
+        for signature in (b"http://ns.adobe.com/xap/1.0/\0", b"XMP\0://ns.adobe.com/xap/1.0/\0"):
+            data = gen.jpeg_insert(gen.jpeg_bytes(rng_image), [gen.app(0xE1, signature + xmp)])
+            (self.dir / "x.jpg").write_bytes(data)
+            flat = flatten(read_image_metadata(self.dir / "x.jpg")["fields"])
+            self.assertEqual(flat.get("software.xmp_creator_tool"), "Test tool 1.0", signature)
+            self.assertEqual(flat.get("xmp.title"), "Ein Titel")
+
+
+class Hostile(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_hostile_files_never_raise_never_run_long_and_say_why(self):
+        manifest = gen.build(self.dir, [1, 2], hostile=True)
+        files = sorted(self.dir.glob("hostile-*"))
+        self.assertGreater(len(files), 50)
+        for f in files:
+            started = time.monotonic()
+            read = read_image_metadata(f)
+            self.assertLess(time.monotonic() - started, 2.0, f.name)
+            self.assertIsInstance(read["problems"], list)
+            if "xmp-bomb" in f.name:
+                self.assertTrue(any("refused" in p for p in read["problems"]), f.name)
+            if f.name in ("hostile-empty.jpg", "hostile-noise.png"):
+                self.assertFalse(read["readable"], f.name)
+        self.assertTrue(manifest["hostile"])
+
+    def test_a_file_that_is_missing_is_reported_not_raised(self):
+        read = read_image_metadata(self.dir / "nope.jpg")
+        self.assertFalse(read["readable"])
+        self.assertTrue(read["problems"])
+
+
+class Packet(unittest.TestCase):
+    def test_the_observation_carries_the_reading_contract_a_version_bound_id_and_no_pixels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data, truth, _ = gen.plant(1, 0, "JPEG")
+            path = Path(tmp) / "p.jpg"
+            path.write_bytes(data)
+            context = {"source_sha256": "c" * 64, "source_file": "p.jpg", "evidence_id": "e-1", "version_id": "v-1"}
+            items, summary = image_metadata_packets(path, context)
+            again, _ = image_metadata_packets(path, context)
+            self.assertEqual(items[0]["observation_id"], again[0]["observation_id"])
+            item = items[0]
+            self.assertEqual(item["contract_version"], "forensics.image-metadata/v1")
+            rc = item["payload"]["reading_contract"]
+            self.assertEqual((rc["tier"], rc["input_sha256"], rc["candidate"], rc["measured_error"]), ("UNMEASURED", "c" * 64, True, None))
+            self.assertTrue(item["payload"]["manual_review_required"])
+            self.assertEqual(item["payload"]["file"]["width"], truth["width"])
+            self.assertGreater(summary["field_count"], 0)
+            self.assertLess(len(repr(item)), 20000)   # fields only: a thumbnail or pixel data would be larger
+
+
+if __name__ == "__main__":
+    unittest.main()
