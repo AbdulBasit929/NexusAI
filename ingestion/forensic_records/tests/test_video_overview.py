@@ -193,9 +193,13 @@ class FileTests(unittest.TestCase):
         cut_packets = [p for p in packets if p["observation_type"] == "video_shot_cut_observation"]
         self.assertEqual(summary["shot_cuts"], len(cut_packets))
         self.assertGreaterEqual(summary["shot_cut_detections"], summary["shot_cuts"])
+        import uuid
         for p in cut_packets:   # a cut carries how many detections it stands for and when the last one fired
             self.assertGreaterEqual(p["payload"]["run_detections"], 1)
             self.assertGreaterEqual(p["payload"]["run_end_seconds"], p["payload"]["seconds"])
+            # its id carries the run, so it is never the id of a cut stored before runs were merged (a replay would otherwise be ignored and keep the old row)
+            old_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{'b' * 64}:video-overview:video_shot_cut_observation:cut:{p['payload']['seconds']}"))
+            self.assertNotEqual(p["observation_id"], old_id)
         self.assertGreaterEqual(summary["shot_cuts"], 1)
 
     def test_the_pipeline_stores_overview_observations_only_when_the_switch_is_on(self):

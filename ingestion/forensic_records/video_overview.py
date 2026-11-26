@@ -20,7 +20,7 @@ from typing import Any, Iterator
 
 import numpy as np
 
-OVERVIEW_VERSION = "video-overview-1.1.0-development"
+OVERVIEW_VERSION = "video-overview-1.1.1-development"
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -728,7 +728,9 @@ def overview_packets(path: str | Path, context: dict[str, Any]) -> tuple[list[di
         cuts = shot_cuts_window(path)
         runs = group_cut_runs(cuts["cuts"], cuts.get("analysis_fps") or 0.0)
         for cut in runs:
-            packets.append(make("video_shot_cut_observation", f"cut:{cut['seconds']}", {"timestamp_seconds": cut["seconds"]},
+            # The id carries the run (how many detections, until when): a replay of a clip stored before the runs were merged would otherwise reproduce the id of the old single detection, the insert would be
+            # ignored (ON CONFLICT DO NOTHING) and the old row, without run_detections, would stay. With the run in the id the merged cut is a reading of its own and the old detections are replaced (migration 046).
+            packets.append(make("video_shot_cut_observation", f"cut:{cut['seconds']}:{cut['run_detections']}:{cut['run_end_seconds']}", {"timestamp_seconds": cut["seconds"]},
                                 {**cut, "step_threshold": cuts["step_threshold"], "window_threshold": cuts["window_threshold"], "pixel_threshold": cuts["pixel_threshold"]}, cuts["method"]))
         summary.update({"motion_intervals": len(motion["intervals"]), "motion_covered_fraction": motion["covered_fraction"], "shot_cuts": len(runs), "shot_cut_detections": len(cuts["cuts"]),
                         "analysed_seconds": motion["analysed_seconds"]})
